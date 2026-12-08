@@ -323,6 +323,7 @@ st.markdown(
             color: #0f172a; font-size: 16px; font-weight: 700;
             margin-bottom: 20px; text-transform: uppercase; letter-spacing: 0.6px;
         }
+        button[data-testid="stBaseButton-primary"] {background:#10234b !important;color:white !important;border-color:#10234b !important;}
         .card-frete {
             background-color: #ffffff; padding: 20px 24px; border-radius: 14px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.03); margin-bottom: 14px;
@@ -488,8 +489,11 @@ def arrumar_imagem_local(caminho):
 img_base64 = arrumar_imagem_local(ROOT / "Logo_unicammodas.PNG")
 
 # V3: painel compacto e navegação
-from modules_ui import tools_page
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.1</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+from modules_ui import tools_page, scale_html
+from logistics import brl
+from datetime import datetime
+from zoneinfo import ZoneInfo
+st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.2</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     pages={'inicio':'Início','cotacao':'Cotação','rastreio':'Rastreamento','pedido':'Importar PDF','embalagem':'Embalagem','etiqueta':'Etiquetas','historico':'Histórico'}
     with st.sidebar:
@@ -497,7 +501,7 @@ if not rastreio_param:
         for key,label in pages.items():
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.1')
+        st.caption('Ambiente de teste • V3.2')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')
@@ -833,46 +837,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
 """)
 
             with v_col2:
-                visual_altura = (
-                    comp if "G" in classificacao_tamanho else alt
-                )
-                visual_largura = larg
-                px_alt_fardo = int(visual_altura * 1.3)
-                px_larg_fardo = int(visual_largura * 1.3)
-
-                html_fardos_render = ""
-                for vol_i in range(num_volumes):
-                    label_fardo = (
-                        "FARDO" if num_volumes == 1 else f"VOL {vol_i+1}"
-                    )
-                    html_fardos_render += f"""
-<div style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%;">
-<div style="font-family: sans-serif; font-size: 11px; color: #1e3a8a; font-weight: bold; margin-bottom: 4px;">{comp}x{larg}x{alt} cm</div>
-<div style="width: {px_larg_fardo}px; height: {px_alt_fardo}px; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); border-radius: 6px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(217,119,6,0.3); margin-bottom: 0px;">
-<span style="color: white; font-size: 10px; font-weight: bold; text-align: center; font-family: sans-serif; padding: 2px;">{label_fardo}</span>
-</div>
-</div>
-"""
-
-                st.html(f"""
-<div style="display: flex; align-items: flex-end; justify-content: center; gap: 20px; background: #ffffff; padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; height: 250px; overflow-x: auto;">
-<div style="display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; flex-shrink: 0;">
-<div style="font-family: sans-serif; font-size: 11px; color: #64748b; margin-bottom: 4px;">Pessoa (1.75m)</div>
-<div style="width: 50px; height: 215px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; margin-bottom: 0px;">
-    <div style="width: 26px; height: 26px; background-color: #f3c693; border-radius: 50%; margin-bottom: 4px;"></div>
-    <div style="width: 38px; height: 65px; background-color: #1e3a8a; border-radius: 4px 4px 0 0; position: relative;">
-        <div style="width: 6px; height: 45px; background-color: #f3c693; position: absolute; left: -7px; top: 0; border-radius: 3px;"></div>
-        <div style="width: 6px; height: 45px; background-color: #f3c693; position: absolute; right: -7px; top: 0; border-radius: 3px;"></div>
-    </div>
-    <div style="width: 34px; height: 105px; display: flex; justify-content: space-between;">
-        <div style="width: 14px; height: 105px; background-color: #0f172a; border-radius: 0 0 2px 2px;"></div>
-        <div style="width: 14px; height: 105px; background-color: #0f172a; border-radius: 0 0 2px 2px;"></div>
-    </div>
-</div>
-</div>
-{html_fardos_render}
-</div>
-""")
+                st.html(scale_html([(comp, larg, alt)] * num_volumes))
             st.markdown("</div>", unsafe_allow_html=True)
 
             opcoes_whatsapp = []
@@ -1038,7 +1003,16 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     ' #25d366;">',
                     unsafe_allow_html=True,
                 )
-                texto_opcoes = "\n".join(opcoes_whatsapp)
+                def clean_option(option):
+                    lines=[]
+                    for line in option.splitlines():
+                        if line.startswith("💰 Mínimo: R$ ") and "COTAR" in line.upper(): line="💰 Valor: sob consulta"
+                        if re.search(r":\s*(?:-|COTAR|SITE|NAN|NONE)\s*$",line,re.I): continue
+                        lines.append(line)
+                    return "\n".join(lines)
+                options = [clean_option(x) for x in opcoes_whatsapp]
+                selected = [x for i,x in enumerate(options) if st.checkbox(x.splitlines()[0].replace("*", ""), value=True, key=f"frete_opcao_{i}")]
+                texto_opcoes = "\n\n".join(selected)
                 mensagem_vendedor = (
                     "Olá! Segue a cotação de frete para o seu pedido da *Unicam"
                     " Modas*:\n\n"
@@ -1053,12 +1027,12 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                 )
 
                 if btn_calcular:
-                    st.session_state.setdefault("historico", []).append({"Destino": cidade_busca+" - "+uf_busca, "Volumes":num_volumes,"Peso kg":round(peso_total_calculado,2),"Cotação":mensagem_vendedor})
+                    st.session_state.setdefault("historico", []).append({"Data/hora": datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M"), "Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes":num_volumes,"Peso kg":round(peso_total_calculado,2),"Cotação":mensagem_vendedor})
                 texto_editavel = st.text_area(
                     "Pré-visualização:",
                     value=mensagem_vendedor,
                     height=250,
-                    key="txt_area_print",
+                    key="txt_area_print_" + __import__("hashlib").sha256(mensagem_vendedor.encode()).hexdigest()[:16],
                 )
                 link_whatsapp = f"https://api.whatsapp.com/send?text={urllib.parse.quote(texto_editavel)}"
 
@@ -1160,12 +1134,18 @@ elif st.session_state.tela_ativa == "rastreio" or rastreio_param:
             else:
                 headers = {}
 
-            host_atual = ""
+            host_atual = headers.get("Host", "")
+            if not re.fullmatch(r"[a-zA-Z0-9-]+\.streamlit\.app", host_atual): host_atual = ""
             
-            if host_atual:
+            if os.getenv("UNICAM_BASE_URL"):
+                base_url = os.environ["UNICAM_BASE_URL"].rstrip("/")
+            elif host_atual:
                 base_url = f"https://{host_atual}"
             else:
-                base_url = os.getenv("UNICAM_BASE_URL", "https://unicam-log-v2.streamlit.app").rstrip("/")
+                base_url = st.text_input("Endereço público deste aplicativo (HTTPS)", key="base_url_manual").rstrip("/")
+                if not re.fullmatch(r"https://[a-zA-Z0-9-]+\.streamlit\.app", base_url):
+                    st.info("Informe o endereço do ambiente atual para gerar o link.")
+                    st.stop()
 
             link_rastreio_personalizado = f"{base_url}/?" + urllib.parse.urlencode({"rastreio": codigo_rastreio, "transp": transportadora_rastreio})
 
@@ -1208,6 +1188,7 @@ elif st.session_state.tela_ativa == "rastreio" or rastreio_param:
 
         from tracking import portal, consultar
         st.code(codigo_rastreio)
+        st_copy_to_clipboard(codigo_rastreio)
         doc = st.text_input("CPF/CNPJ para consulta no portal (quando exigido)", key="doc_portal") if rastreio_param else st.session_state.get("campo_doc_estavel", "")
         if st.button("Consultar movimentações", key="consultar_eventos"):
             with st.spinner("Consultando..."):
