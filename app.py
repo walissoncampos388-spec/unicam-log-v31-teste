@@ -495,7 +495,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4.1</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
-    from database import require_login, save_quote
+    from database import require_login
     profile, allowed = require_login()
     if st.session_state.tela_ativa not in allowed:
         st.session_state.tela_ativa = 'inicio'
