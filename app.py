@@ -493,26 +493,35 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.3</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
+    from database import require_login, save_quote
+    profile, allowed = require_login()
+    if st.session_state.tela_ativa not in allowed:
+        st.session_state.tela_ativa = 'inicio'
     pages={'inicio':'Início','cotacao':'Cotação','rastreio':'Rastreamento','pedido':'Importar PDF','embalagem':'Embalagem','etiqueta':'Etiquetas','historico':'Histórico'}
     with st.sidebar:
         st.title('UNICAM LOG')
         for key,label in pages.items():
+            if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.3')
+        st.caption('Ambiente de teste • V3.4')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')
-        cards=[('cotacao','Cotação inteligente','Compare transportadoras e prazos'),('rastreio','Rastreamento','Consulte eventos disponíveis'),('pedido','Importar pedido PDF','Agrupe e separe mercadorias'),('embalagem','Peso e medidas','Organize volumes'),('etiqueta','Etiquetas','Gere PDF 10 × 15 cm'),('historico','Histórico','Consulte cotações desta sessão')]
+        cards=[('cotacao','Cotação inteligente','Compare transportadoras e prazos'),('rastreio','Rastreamento','Consulte eventos disponíveis'),('pedido','Importar pedido PDF','Agrupe e separe mercadorias'),('embalagem','Peso e medidas','Organize volumes'),('etiqueta','Etiquetas','Gere PDF 10 × 15 cm'),('historico','Histórico','Consulte cotações salvas')]
+        cards = [card for card in cards if card[0] in allowed]
         for i in range(0,len(cards),2):
             for col,(key,title,desc) in zip(st.columns(2),cards[i:i+2]):
                 with col:
                     with st.container(border=True):
                         st.subheader(title); st.caption(desc)
                         if st.button('Abrir '+title,key='home_'+key,use_container_width=True): st.session_state.tela_ativa=key; st.rerun()
-    elif st.session_state.tela_ativa in ('pedido','embalagem','etiqueta','historico'): tools_page(st.session_state.tela_ativa)
+    elif st.session_state.tela_ativa == 'historico':
+        from database import history_page
+        history_page()
+    elif st.session_state.tela_ativa in ('pedido','embalagem','etiqueta'): tools_page(st.session_state.tela_ativa)
     if st.session_state.tela_ativa!='inicio' and st.button('← Voltar ao início'): st.session_state.tela_ativa='inicio'; st.rerun()
 
 # TELA COTAÇÃO
@@ -1027,8 +1036,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                 )
 
                 if btn_calcular:
-                    from logistics import add_history
-                    add_history(st.session_state.setdefault("historico", []), {"Data/hora": datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M"), "Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes":num_volumes,"Peso kg":round(peso_total_calculado,2),"Cotação":mensagem_vendedor})
+                    save_quote({"Data/hora": datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M"), "Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes":num_volumes,"Peso kg":round(peso_total_calculado,2),"Cotação":mensagem_vendedor}, profile)
                 texto_editavel = st.text_area(
                     "Pré-visualização:",
                     value=mensagem_vendedor,
