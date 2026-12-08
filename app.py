@@ -493,7 +493,7 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4.1</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     from database import require_login, save_quote
     profile, allowed = require_login()
@@ -506,7 +506,7 @@ if not rastreio_param:
             if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.4')
+        st.caption('Ambiente de teste • V3.4.1')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')
@@ -520,7 +520,7 @@ if not rastreio_param:
                         if st.button('Abrir '+title,key='home_'+key,use_container_width=True): st.session_state.tela_ativa=key; st.rerun()
     elif st.session_state.tela_ativa == 'historico':
         from database import history_page
-        history_page()
+        history_page(profile)
     elif st.session_state.tela_ativa in ('pedido','embalagem','etiqueta'): tools_page(st.session_state.tela_ativa)
     if st.session_state.tela_ativa!='inicio' and st.button('← Voltar ao início'): st.session_state.tela_ativa='inicio'; st.rerun()
 
@@ -1035,14 +1035,15 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     "_Qual destas opções fica melhor para fazermos o seu envio?_"
                 )
 
-                if btn_calcular:
-                    save_quote({"Data/hora": datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M"), "Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes":num_volumes,"Peso kg":round(peso_total_calculado,2),"Cotação":mensagem_vendedor}, profile)
                 texto_editavel = st.text_area(
                     "Pré-visualização:",
                     value=mensagem_vendedor,
                     height=250,
                     key="txt_area_print_" + __import__("hashlib").sha256(mensagem_vendedor.encode()).hexdigest()[:16],
                 )
+                registro = {"Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes": num_volumes, "Peso kg": round(peso_total_calculado,2), "Cotação": texto_editavel, "CEP": cep_input, "Valor declarado": float(valor_para_seguro), "Dimensões": [int(comp), int(larg), int(alt)]}
+                from database import quote_save_button
+                quote_save_button(registro, profile)
                 link_whatsapp = f"https://api.whatsapp.com/send?text={urllib.parse.quote(texto_editavel)}"
 
                 st.markdown(
