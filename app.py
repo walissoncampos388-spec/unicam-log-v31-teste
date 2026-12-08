@@ -478,6 +478,7 @@ def carregar_e_limpar_dados():
 df_fretes_fixos = carregar_e_limpar_dados()
 
 
+@st.cache_data(show_spinner=False)
 def arrumar_imagem_local(caminho):
     try:
         with open(caminho, "rb") as image_file:
@@ -493,7 +494,7 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4.1</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4.2</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     from database import require_login
     profile, allowed = require_login()
@@ -506,7 +507,7 @@ if not rastreio_param:
             if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.4.1')
+        st.caption('Ambiente de teste • V3.4.2')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')

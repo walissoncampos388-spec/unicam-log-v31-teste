@@ -1,4 +1,5 @@
 import uuid
+import time
 import streamlit as st
 from supabase import create_client
 
@@ -35,8 +36,13 @@ def require_login():
                 st.error('Não foi possível entrar. Confira suas credenciais.')
         st.stop()
     try:
-        user = db.auth.get_user().user
-        profile = db.table('profiles').select('id,nome,cargo').eq('id',str(user.id)).single().execute().data
+        cached = st.session_state.get('_profile_cache')
+        if cached and time.monotonic() - cached[0] < 30:
+            profile = cached[1]
+        else:
+            user = db.auth.get_user().user
+            profile = db.table('profiles').select('id,nome,cargo').eq('id',str(user.id)).single().execute().data
+            st.session_state['_profile_cache'] = (time.monotonic(), profile)
         if profile['cargo'] not in ROLES: raise ValueError()
     except Exception:
         st.error('Sessão ou perfil indisponível. Entre novamente ou consulte o administrador.')
@@ -85,7 +91,16 @@ def history_page(profile):
         st.error('Não foi possível consultar o histórico. Confira as permissões.'); return
     st.caption('Até 500 registros recentes, conforme permissões do banco.')
     if not rows: st.info('Nenhum registro disponível.'); return
-    df=pd.DataFrame([{'ID':r['operacao_id'],'Data/hora':r['criado_em'],'Funcionário':(r['dados'] or {}).get('Funcionário') or (profile['nome'] if str(r['usuario_id'])==str(profile['id']) else 'Usuário '+str(r['usuario_id'])[:8]),'Tipo':r['tipo'],'Destino':r['destino'],'Peças':r['pecas'],'Volumes':r['volumes'],'Peso kg':r['peso_kg'],'Cotação':(r['dados'] or {}).get('Cotação','')} for r in rows])
+    names_by_id = {}
+    if profile['cargo'] == 'administrador':
+        try:
+            ids = list({str(r['usuario_id']) for r in rows})
+            for start in range(0, len(ids), 50):
+                people = client().table('profiles').select('id,nome').in_('id', ids[start:start+50]).execute().data
+                names_by_id.update({str(p['id']): p['nome'] for p in people})
+        except Exception:
+            st.caption('Alguns nomes antigos podem estar indisponíveis pelas permissões do banco.')
+    df=pd.DataFrame([{'ID':r['operacao_id'],'Data/hora':r['criado_em'],'Funcionário':(r['dados'] or {}).get('Funcionário') or (profile['nome'] if str(r['usuario_id'])==str(profile['id']) else names_by_id.get(str(r['usuario_id']), 'Usuário '+str(r['usuario_id'])[:8])),'Tipo':r['tipo'],'Destino':r['destino'],'Peças':r['pecas'],'Volumes':r['volumes'],'Peso kg':r['peso_kg'],'Cotação':(r['dados'] or {}).get('Cotação','')} for r in rows])
     df['Data/hora']=pd.to_datetime(df['Data/hora'],utc=True,format='mixed').dt.tz_convert('America/Sao_Paulo')
     a,b=st.columns(2)
     q=a.text_input('Buscar destino')
