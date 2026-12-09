@@ -1,4 +1,5 @@
 import re, io, hashlib
+from html import escape
 from urllib.parse import quote
 import streamlit as st
 from database import client
@@ -155,12 +156,21 @@ def save_row(row):
         return False
 
 def page(profile):
-    st.header('Central de rastreamento')
-    tab,hist=st.tabs(['Novo rastreamento','Histórico de envios'])
+    st.markdown("""<style>
+    .ulog-hero {background:linear-gradient(115deg,#10234b,#234e83);color:white;padding:24px 28px;border-radius:18px;margin-bottom:16px;}
+    .ulog-hero h2 {color:white;margin:0;padding:0;font-size:26px;}
+    .ulog-hero p {color:#dbeafe;margin:6px 0 0;font-size:14px;}
+    .ulog-kpi {border:1px solid #dce5ef;border-top:4px solid var(--accent);border-radius:13px;padding:12px;background:rgba(127,150,180,.06);min-height:94px;}
+    .ulog-kpi small {font-size:12px;font-weight:600;} .ulog-kpi strong {display:block;font-size:28px;line-height:1.3;color:var(--accent);}
+    .ulog-shipment {padding:3px 0;} .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:700;background:#e8eef7;color:#234e83;}
+    </style><div class="ulog-hero"><small>UNICAM LOG &nbsp; / &nbsp; OPERAÇÕES</small><h2>Monitoramento de entregas</h2><p>Organize seus envios, acompanhe ocorrências e mantenha seus clientes informados.</p></div>""",unsafe_allow_html=True)
+    tab,hist=st.tabs(['＋ Novo envio','Monitoramento'])
     with tab:
         try: existing=existing_pairs(); lookup_ok=True
         except Exception: existing=set(); lookup_ok=False; st.error('Não foi possível conferir registros existentes. Salvamento bloqueado temporariamente.')
-        mode=st.radio('Entrada',['Manual','Importar etiqueta'],horizontal=True)
+        st.subheader('Cadastrar envios')
+        st.caption('Importe etiquetas em lote ou informe um código manualmente.')
+        mode=st.radio('Entrada',['Importar etiqueta','Manual'],horizontal=True,label_visibility='collapsed')
         files=st.file_uploader('Fotos ou PDFs (uma etiqueta por arquivo)',type=['png','jpg','jpeg','pdf'],accept_multiple_files=True) if mode!='Manual' else []
         entries=[]
         if mode=='Manual': entries=[('manual',{})]
@@ -220,7 +230,9 @@ def page(profile):
                 if valid: seen.add(pair)
                 if repeated: counts['Repetidos']+=1; st.info('Repetido neste lote.')
                 elif registered: counts['Já cadastrados']+=1; st.info('Já cadastrado. Abra o histórico para complementar os dados.')
-                elif not valid or not lookup_ok: counts['Pendentes']+=1; st.warning('Revise os campos obrigatórios ou aguarde a consulta.')
+                elif not valid or not lookup_ok:
+                    counts['Pendentes']+=1
+                    if row['codigo'] or mode!='Manual': st.warning('Revise os campos obrigatórios ou aguarde a consulta.')
                 else: counts['Novos']+=1; pending.append((pair,row))
                 if st.button('Salvar rastreamento',key='save'+key,disabled=not valid or duplicate or not lookup_ok):
                     if save_row(row): saved[pair]=True; st.rerun()
@@ -252,9 +264,18 @@ def page(profile):
         def seller(r): return names.get(str(r['usuario_id']),'Não identificado')
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
+        colors=['#475569','#64748b','#2563eb','#b45309','#15803d','#b91c1c']
         labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
         labels['Todos']=f'Todos ({len(rows)})'
-        selected=st.radio('Filtrar por situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group368')
+        st.subheader('Visão geral')
+        for start in (0,3):
+            for col,g,color in zip(st.columns(3),options[start:start+3],colors[start:start+3]):
+                n=len(rows) if g=='Todos' else sum(group(r['status'])==g for r in rows)
+                with col:
+                    st.markdown(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>',unsafe_allow_html=True)
+                    if st.button('Ver '+g.lower(),key='filter369'+g,use_container_width=True):
+                        st.session_state['hist_group369']=g
+        selected=st.radio('Filtrar por situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group369')
         st.caption('Até 500 registros recentes • situação manual')
         q=st.text_input('Buscar cliente, código ou destino').casefold()
         with st.expander('Filtros'):
@@ -264,21 +285,39 @@ def page(profile):
             period=st.date_input('Período',value=[],format='DD/MM/YYYY')
         rows=[r for r in rows if (selected=='Todos' or group(r['status'])==selected) and (not statuses or r['status'] in statuses) and (not carriers or r['transportadora'] in carriers) and (not sellers or seller(r) in sellers) and (len(period)!=2 or period[0]<=date(r).date()<=period[1]) and q in ' '.join(str(r[k]) for k in ('cliente','codigo','destino')).casefold()]
         if not rows: st.info('Nenhum registro.'); return
-        st.dataframe([{'Cliente':r['cliente'],'Transportadora':r['transportadora'],'Código':r['codigo'],'Destino':r['destino'],'Situação':group(r['status']),'Vendedor':seller(r),'Data':date(r).strftime('%d/%m/%Y %H:%M')} for r in rows],hide_index=True)
-        byid={r['id']:r for r in rows}
-        chosen=st.selectbox('Abrir registro',list(byid),format_func=lambda i: byid[i]['cliente']+' | '+byid[i]['codigo'])
+        st.caption(f'{len(rows)} envios encontrados')
+        byid={str(r['id']):r for r in rows}
+        page_size=10
+        pages=(len(rows)+page_size-1)//page_size
+        pg=st.selectbox('Página',list(range(1,pages+1)),key='hist_page369') if pages>1 else 1
+        for r in rows[(pg-1)*page_size:pg*page_size]:
+            with st.container(border=True):
+                left,right=st.columns([3,1])
+                with left:
+                    st.markdown(f'<div class="ulog-shipment"><strong>{escape(r["cliente"] or "Cliente não informado")}</strong><br><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>{escape(seller(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
+                with right:
+                    g=group(r['status']); color=colors[options.index(g)]
+                    st.markdown(f'<span class="ulog-pill" style="color:{color}">{g}</span>',unsafe_allow_html=True)
+                    if st.button('Acompanhar',key='open369'+str(r['id']),use_container_width=True): st.session_state['chosen369']=str(r['id'])
+        chosen=st.session_state.get('chosen369')
+        if chosen not in byid: return
         current=byid[chosen]
         with st.container(border=True):
             st.subheader('Acompanhar pedido')
             st.write(current['cliente'] or 'Cliente não informado')
             st.caption(current['transportadora']+' • '+current['codigo'])
             st.info('Situação interna: '+group(current['status'])+' • atualização manual')
+            steps=['Preparando','Enviado','Em trânsito','Entregue']
+            g=group(current['status'])
+            if g in steps:
+                st.progress((steps.index(g)+1)/4,text=' → '.join(steps))
+            else: st.warning('Envio com ocorrência. Consulte a transportadora.')
             message(current,'preview'+chosen)
         st.subheader('Editar informações internas')
         row=fields('edit'+chosen,current,True)
         if st.button('Atualizar registro',disabled=False):
             try:
-                result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',chosen).execute()
+                result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',current['id']).execute()
                 if not result.data: st.error('Atualização não confirmada.')
                 else: st.rerun()
             except Exception: st.error('Não foi possível atualizar.')
