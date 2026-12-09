@@ -1,4 +1,4 @@
-import re, io, hashlib
+import re, io, hashlib, time
 from html import escape
 from urllib.parse import quote
 import streamlit as st
@@ -129,24 +129,31 @@ def fields(key,d,edit=False):
         notes=st.text_area('Observações internas',d.get('observacoes',''),key=key+'notes')
     return dict(transportadora=carrier,codigo=re.sub(r'\s','',code),cliente=name,destino=city,nf=nf,status=status,observacoes=notes)
 
-def message(d,key):
+def message(d,key,auto=False):
     if not d['codigo'] or not d['transportadora']: return
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
     greeting=f"Olá, {d['cliente']}!" if d['cliente'] else 'Olá!'
-    destination=f"\nDestino: {d['destino']}" if d['destino'] else ''
-    msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}{destination}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
-    with st.expander('Mensagem para o cliente'):
-        st.code(msg,language=None)
-    a,b,c=st.columns(3)
-    with a: st.link_button('WhatsApp','https://wa.me/?text='+quote(msg),use_container_width=True)
-    with b:
-        if url: st.link_button('Portal da transportadora',url,use_container_width=True)
-    with c: clicked=st.button('Consultar movimentações',key=key+'events',use_container_width=True)
-    if clicked:
-        events,notice=consultar(d['transportadora'],d['codigo'])
+    msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
+    if auto:
+        st.markdown('**Movimentações da entrega**')
+        cache=st.session_state.setdefault('ulog_events38',{})
+        pair=(key,d['transportadora'],d['codigo'])
+        entry=cache.get(pair)
+        if entry is None or time.monotonic()-entry[0]>120:
+            with st.spinner('Consultando movimentações...'):
+                try: events,notice=consultar(d['transportadora'],d['codigo'])
+                except Exception: events,notice=[], 'Consulta indisponível no momento.'
+            if len(cache)>=50: cache.clear()
+            entry=(time.monotonic(),events,notice); cache[pair]=entry
+        _,events,notice=entry
         if events:
-            for e in events: st.write(e)
-        else: st.info(notice)
+            for event in events:
+                st.markdown('<div class="ulog-event"><span class="ulog-event-dot"></span><div>'+escape(str(event))+'</div></div>',unsafe_allow_html=True)
+        else: st.caption(notice)
+        st.caption('Situação interna: '+group(d['status'])+' • atualização manual')
+    wa='https://wa.me/?text='+quote(msg,safe='')
+    official=f'<a class="ulog-portal" href="{escape(url,quote=True)}" target="_blank" rel="noopener noreferrer">Portal da transportadora ↗</a>' if url.startswith('https://') else ''
+    st.markdown(f'<div class="ulog-actions"><a class="ulog-wa" href="{escape(wa,quote=True)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{official}</div>',unsafe_allow_html=True)
 
 
 def save_row(row):
@@ -170,9 +177,16 @@ def page(profile):
     .ulog-step.done:not(:last-child):after {background:#2563eb;}
     .ulog-dot {position:relative;z-index:1;display:block;margin:0 auto 5px;width:22px;height:22px;border-radius:50%;background:#e2e8f0;color:#475569;line-height:22px;font-weight:700;}
     .ulog-step.done .ulog-dot,.ulog-step.current .ulog-dot {background:#2563eb;color:white;}
+    .ulog-actions {display:flex;gap:12px;flex-wrap:wrap;margin:14px 0;}
+    .ulog-actions a {flex:1;min-width:150px;text-align:center;padding:12px;border-radius:9px;font-weight:650;text-decoration:none;}
+    .ulog-actions a.ulog-wa {background:#128c45;color:white;}
+    .ulog-actions a.ulog-portal {border:1px solid #cbd5e1;color:inherit;}
+    .ulog-event {display:flex;gap:12px;border-left:2px solid #cbd5e1;margin-left:8px;padding:8px 0 16px 14px;position:relative;overflow-wrap:anywhere;}
+    .ulog-event-dot {position:absolute;left:-6px;top:13px;width:10px;height:10px;background:#2563eb;border-radius:50%;}
+    .ulog-step {min-width:0;overflow-wrap:anywhere;}
     </style>""",unsafe_allow_html=True)
     st.markdown('### Central de entregas')
-    st.caption('UNICAM LOG • V3.7 • Gestão logística')
+    st.caption('UNICAM LOG • V3.8 • Gestão logística')
     hist,tab=st.tabs(['Monitoramento','＋ Novo envio'])
     with tab:
         try: existing=existing_pairs(); lookup_ok=True
@@ -307,14 +321,18 @@ def page(profile):
                     html=''.join(f'<div class="ulog-step {"done" if i<pos else "current" if i==pos else ""}"><span class="ulog-dot">{"✓" if i<pos else i+1}</span>{step}</div>' for i,step in enumerate(steps))
                     st.markdown('<div class="ulog-track">'+html+'</div>',unsafe_allow_html=True)
                 else: st.warning('Envio com ocorrência. Consulte a transportadora.')
-                with st.expander('Acompanhar / compartilhar'):
-                    st.caption('Situação interna manual: '+g+' • consulte o portal para a situação real.')
-                    message(r,'preview37'+rid)
-                with st.expander('Editar informações internas'):
-                    row=fields('edit37'+rid,r,True)
-                    if st.button('Atualizar registro',key='update37'+rid):
-                        try:
-                            result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',r['id']).execute()
-                            if not result.data: st.error('Atualização não confirmada.')
-                            else: st.rerun()
-                        except Exception: st.error('Não foi possível atualizar.')
+                open_key='ulog_open38_'+str(profile['id'])
+                opened=st.session_state.get(open_key)==rid
+                if st.button('Recolher acompanhamento ↑' if opened else 'Acompanhar entrega ↓',key='open38'+rid,use_container_width=True):
+                    st.session_state[open_key]=None if opened else rid
+                    st.rerun()
+                if opened:
+                    message(r,'preview38'+str(profile['id'])+rid,auto=True)
+                    with st.expander('Editar informações internas'):
+                        row=fields('edit37'+rid,r,True)
+                        if st.button('Atualizar registro',key='update37'+rid):
+                            try:
+                                result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',r['id']).execute()
+                                if not result.data: st.error('Atualização não confirmada.')
+                                else: st.rerun()
+                            except Exception: st.error('Não foi possível atualizar.')
