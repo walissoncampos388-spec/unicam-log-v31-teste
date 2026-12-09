@@ -1,6 +1,7 @@
 """Cotação Correios por cartão de postagem, sem credenciais no código."""
 import re, time, threading
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, ROUND_UP
 import requests
 import streamlit as st
@@ -40,11 +41,20 @@ def _token(force=False):
         if r.status_code != 201 and r.status_code != 200:
             raise CorreiosError(f'Autenticação recusada (HTTP {r.status_code}).')
         try:
-            data=r.json(); token=data['token']; expiry=datetime.fromisoformat(data['expiraEm'].replace('Z','+00:00'))
-            if expiry.tzinfo is None: raise ValueError()
-            if not token or expiry.timestamp() <= time.time(): raise ValueError()
+            data=r.json()
+        except ValueError:
+            raise CorreiosError('Autenticação: resposta não é JSON.') from None
+        if not isinstance(data, dict) or not isinstance(data.get('token'), str) or not data['token'].strip():
+            raise CorreiosError('Autenticação: token ausente na resposta.')
+        token=data['token']
+        try:
+            expiry=datetime.fromisoformat(data['expiraEm'].replace('Z','+00:00'))
+            if expiry.tzinfo is None:
+                expiry=expiry.replace(tzinfo=ZoneInfo('America/Sao_Paulo'))
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise CorreiosError('Resposta de autenticação inválida.') from None
+            raise CorreiosError('Autenticação: formato de expiração não reconhecido.') from None
+        if expiry.timestamp() <= time.time():
+            raise CorreiosError('Autenticação: token retornado já expirado.')
         state.update(token=token,expiry=expiry.timestamp())
         return token
 
