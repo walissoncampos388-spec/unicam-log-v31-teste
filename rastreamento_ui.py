@@ -3,7 +3,7 @@ from urllib.parse import quote
 import streamlit as st
 from database import client
 from tracking import portal, consultar
-from st_copy_to_clipboard import st_copy_to_clipboard
+
 
 CARRIERS=['Correios','J&T Express','Jadlog','Azul Cargo','Braspress','Carvalima','Outra']
 STATUS=['Aguardando postagem','Postado','Em trânsito','Entregue','Atrasado','Com ocorrência','Extraviado']
@@ -80,7 +80,7 @@ def parse_text(text,codes=()):
         return value if len(value)<=100 else ''
     lines=[x.strip() for x in dest.splitlines() if x.strip()]
     for i,line in enumerate(lines):
-        m=re.match(r'^DESTINAT[ÁA]RIO\s*[:|]?\s*(.*)$',line,re.I)
+        m=re.match(r'^[^A-Za-zÀ-ÿ]*DESTINAT[ÁA]R[I1L]O\s*[:|]?\s*(.*)$',line,re.I)
         if m:
             candidate=clean_name(m.group(1)) or (clean_name(lines[i+1]) if i+1<len(lines) else '')
             if candidate: d['cliente']=candidate; break
@@ -90,11 +90,13 @@ def parse_text(text,codes=()):
         for i,line in enumerate(lines):
             if i and re.match(r'^(?:RUA|AV(?:ENIDA)?|ALAMEDA|TRAVESSA|RODOVIA|ESTRADA|PRAÇA)\b',line,re.I):
                 candidate=clean_name(lines[i-1])
-                if candidate and len(re.findall(r'[A-Za-zÀ-ÿ]+',candidate))>=2:
+                if candidate and len(re.findall(r'[A-Za-zÀ-ÿ]+',candidate))>=1:
                     d['cliente']=candidate; break
     m=re.search(r'(?<!\d)\d{5}[- ]?\d{3}\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*/\s*([A-Z]{2})\b',dest,re.I)
     if not m: m=re.search(r'CIDADE\s*/\s*UF\s*\n\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*[-–/]\s*([A-Z]{2})\b',dest,re.I)
     if m: d['destino']=m.group(1).strip()+' – '+m.group(2).upper()
+    cep=re.search(r'(?<!\d)(\d{5})[- ]?(\d{3})(?!\d)\s+[A-Za-zÀ-ÿ]',dest)
+    if cep: d['_cep']=''.join(cep.groups())
     m=re.search(r'NF\s*e?\s*N?\s*[°ºo.]?\s*\.?\s*(\d+)',text,re.I)
     if m: d['nf']=m.group(1)
     return d
@@ -119,7 +121,7 @@ def message(d,key):
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
     msg=f"Olá, {d['cliente']}! Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\nDestino: {d['destino']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
     with st.expander('Mensagem para o cliente'):
-        st.code(msg,language=None); st_copy_to_clipboard(msg)
+        st.code(msg,language=None)
     st.link_button('Enviar pelo WhatsApp','https://wa.me/?text='+quote(msg))
     if url: st.link_button('Portal da transportadora',url)
     if st.button('Consultar movimentações',key=key+'events'):
@@ -127,6 +129,16 @@ def message(d,key):
         if events:
             for e in events: st.write(e)
         else: st.info(notice)
+
+def save_row(row):
+    try:
+        result=client().table('rastreamentos').insert(row).execute()
+        if not result.data: st.error('Salvamento não confirmado. Confira o histórico.'); return False
+        return True
+    except Exception as exc:
+        if getattr(exc,'code',None)=='23505': st.warning('Código já registrado. Confira o histórico.')
+        else: st.error('Não foi possível salvar. Confira tabela e permissões.')
+        return False
 
 def page(profile):
     st.header('Central de rastreamento')
@@ -137,7 +149,7 @@ def page(profile):
         entries=[]
         if mode=='Manual': entries=[('manual',{})]
         for f in files:
-            data=f.getvalue(); key='365'+hashlib.sha256(data).hexdigest()[:20]
+            data=f.getvalue(); key='366'+hashlib.sha256(data).hexdigest()[:20]
             if any(k==key for k,_ in entries): continue
             try:
                 if len(data)>10000000: raise ValueError()
@@ -148,21 +160,52 @@ def page(profile):
                 d=cache[key]
             except Exception: d={}; st.warning('Leitura indisponível. Preencha manualmente.')
             entries.append((key,d))
+        if mode!='Manual' and entries:
+            st.caption(f'{len(entries)} etiquetas únicas • confira antes de salvar')
+        saved=st.session_state.setdefault('rastreio_salvos_366',{})
+        pending=[]; seen=set()
         for key,d in entries:
-            with st.container(border=True):
+            prefix='new'+key
+            name=st.session_state.get(prefix+'name',d.get('cliente',''))
+            code=st.session_state.get(prefix+'code',d.get('codigo',''))
+            title=f"{name or 'Destinatário pendente'} | {code or 'Código pendente'}"
+            with (st.expander(title,expanded=len(entries)==1) if mode!='Manual' else st.container(border=True)):
                 if mode!='Manual':
-                    st.caption('Confira a sugestão; campos não reconhecidos devem ser preenchidos.')
                     with st.expander('Diagnóstico da leitura'):
                         for item in d.get('_diagnostico',[]): st.text(item)
                         st.caption('Campos reconhecidos: '+(', '.join(k for k in ('transportadora','codigo','cliente','destino','nf') if d.get(k)) or 'nenhum'))
-                row=fields('new'+key,d)
-                valid=bool(row['transportadora'] and row['cliente'] and row['codigo'])
+                    if d.get('_cep'):
+                        st.caption('CEP identificado: '+d['_cep'])
+                        if st.button('Validar cidade pelo CEP',key='cep'+key):
+                            try:
+                                import requests
+                                response=requests.get('https://viacep.com.br/ws/'+d['_cep']+'/json/',timeout=5)
+                                response.raise_for_status(); address=response.json()
+                                if address.get('erro') or not address.get('localidade') or not address.get('uf'): raise ValueError()
+                                st.session_state[prefix+'city']=address['localidade']+' – '+address['uf']
+                            except Exception: st.warning('CEP não validado. Confira manualmente.')
+                row=fields(prefix,d)
+                pair=(row['transportadora'],row['codigo'])
+                valid=bool(all(row[k] for k in ('transportadora','cliente','codigo','destino')))
                 if row['transportadora']=='Correios': valid=valid and bool(re.fullmatch(r'[A-Z]{2}\d{9}BR',row['codigo']))
-                if st.button('Salvar rastreamento',key='save'+key,disabled=not valid):
-                    try: client().table('rastreamentos').insert(row).execute(); st.success('Rastreamento registrado.')
-                    except Exception: st.error('Não foi possível salvar. Verifique duplicidade, tabela e permissões.')
+                if row['transportadora']=='J&T Express': valid=valid and bool(re.fullmatch(r'\d{15}',row['codigo']))
+                duplicate=pair in seen or pair in saved
+                if valid: seen.add(pair)
+                if duplicate: st.info('Código repetido neste lote ou já salvo nesta sessão.')
+                elif not valid: st.warning('Revise os campos obrigatórios.')
+                else: pending.append((pair,row))
+                if st.button('Salvar rastreamento',key='save'+key,disabled=not valid or duplicate):
+                    if save_row(row): saved[pair]=True; st.rerun()
                 if valid:
-                    with st.expander('Compartilhar / consultar'): message(row,'new'+key)
+                    with st.expander('Compartilhar / consultar'): message(row,prefix)
+        if mode!='Manual' and entries:
+            a,b,c=st.columns(3)
+            a.metric('Importados',len(entries)); b.metric('Prontos',len(pending)); c.metric('Revisar / salvos',len(entries)-len(pending))
+            if st.button(f'Salvar todos os válidos ({len(pending)})',key='batch366',disabled=not pending,type='primary'):
+                count=0
+                for pair,row in pending:
+                    if save_row(row): saved[pair]=True; count+=1
+                st.info(f'{count} de {len(pending)} registros confirmados. Os demais precisam de revisão.')
     with hist:
         try: rows=client().table('rastreamentos').select('*').order('criado_em',desc=True).limit(500).execute().data
         except Exception: st.error('Histórico indisponível. Verifique a instalação SQL.'); return
