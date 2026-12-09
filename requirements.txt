@@ -10,3 +10,6 @@ supabase>=2.10,<3
 
 zxing-cpp>=2.3,<3
 Pillow>=10,<13
+
+pytesseract>=0.3.13,<1
+pypdfium2>=4,<6
