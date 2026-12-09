@@ -207,7 +207,7 @@ def page(profile):
     .ulog-step {min-width:0;overflow-wrap:anywhere;}
     </style>""",unsafe_allow_html=True)
     st.markdown('### Central de entregas')
-    st.caption('UNICAM LOG • V3.9 • Gestão logística')
+    st.caption('UNICAM LOG • V3.9.1 • Gestão logística')
     vendedores={}
     lista_ok=True
     if profile['cargo'] in ('administrador','logistica'):
@@ -343,7 +343,16 @@ def page(profile):
             except Exception: pass
         names.update(vendedores)
         def seller(r): return names.get(str(r['vendedor_id']),'Vendedor não identificado') if r.get('vendedor_id') else 'Sem vínculo'
-        def creator(r): return names.get(str(r['usuario_id']),'Não identificado')
+        def creator(r):
+            known=names.get(str(r['usuario_id']))
+            if known: return known
+            try:
+                result=client().rpc('unicam_nomes_envio', {'p_envio_id':str(r['id'])}).execute().data
+                if result and result[0].get('cadastrador'):
+                    return str(result[0]['cadastrador'])
+            except Exception:
+                pass
+            return 'Não identificado'
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
         colors=['#475569','#64748b','#2563eb','#b45309','#15803d','#b91c1c']
