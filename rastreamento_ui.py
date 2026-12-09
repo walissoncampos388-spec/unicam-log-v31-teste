@@ -4,6 +4,8 @@ from urllib.parse import quote
 import streamlit as st
 from database import client
 from tracking import portal, consultar
+from correios_rastreio import consultar_lote
+from correios_api import CorreiosError
 
 
 CARRIERS=['Correios','J&T Express','Jadlog','Azul Cargo','Braspress','Carvalima','Outra']
@@ -129,6 +131,15 @@ def fields(key,d,edit=False):
         notes=st.text_area('Observações internas',d.get('observacoes',''),key=key+'notes')
     return dict(transportadora=carrier,codigo=re.sub(r'\s','',code),cliente=name,destino=city,nf=nf,status=status,observacoes=notes)
 
+def obter_oficial(codes, force=False):
+    cache=st.session_state.setdefault('ulog_oficial_v38',{})
+    now=time.monotonic()
+    missing=[c for c in dict.fromkeys(codes) if force or c not in cache or now-cache[c][0]>120]
+    if missing:
+        fresh=consultar_lote(missing)
+        for c in missing: cache[c]=(now,fresh.get(c))
+    return {c:cache[c][1] for c in codes if c in cache and cache[c][1]}, bool(missing)
+
 def message(d,key,auto=False):
     if not d['codigo'] or not d['transportadora']: return
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
@@ -136,21 +147,31 @@ def message(d,key,auto=False):
     msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
     if auto:
         st.markdown('**Movimentações da entrega**')
-        cache=st.session_state.setdefault('ulog_events38',{})
-        pair=(key,d['transportadora'],d['codigo'])
-        entry=cache.get(pair)
-        if entry is None or time.monotonic()-entry[0]>120:
-            with st.spinner('Consultando movimentações...'):
-                try: events,notice=consultar(d['transportadora'],d['codigo'])
-                except Exception: events,notice=[], 'Consulta indisponível no momento.'
-            if len(cache)>=50: cache.clear()
-            entry=(time.monotonic(),events,notice); cache[pair]=entry
-        _,events,notice=entry
-        if events:
-            for event in events:
-                st.markdown('<div class="ulog-event"><span class="ulog-event-dot"></span><div>'+escape(str(event))+'</div></div>',unsafe_allow_html=True)
-        else: st.caption(notice)
-        st.caption('Situação interna: '+group(d['status'])+' • atualização manual')
+        if d['transportadora']=='Correios':
+            try:
+                info=obter_oficial([d['codigo']])[0].get(d['codigo'])
+                if info:
+                    if info['previsao']: st.metric('Previsão de entrega',info['previsao'][:10][8:10]+'/'+info['previsao'][:10][5:7]+'/'+info['previsao'][:4])
+                    if info['peso'] is not None: st.caption(f"Peso informado pelos Correios: {info['peso']} kg")
+                    if all(info['dimensoes']): st.caption('Dimensões: '+' × '.join(map(str,info['dimensoes']))+' cm')
+                    for event in info['eventos']:
+                        def local(unit):
+                            addr=(unit or {}).get('endereco') or {}
+                            return ' – '.join(str(addr[k]) for k in ('cidade','uf') if addr.get(k))
+                        origin=local(event.get('unidade')); dest=local(event.get('unidadeDestino'))
+                        stamp=event.get('dtHrCriado','')
+                        try:
+                            from datetime import datetime
+                            stamp=datetime.fromisoformat(stamp).strftime('%d/%m/%Y às %H:%M')
+                        except ValueError: pass
+                        detail=' → '.join(x for x in (origin,dest) if x)
+                        st.markdown('<div class="ulog-event"><span class="ulog-event-dot"></span><div><strong>'+escape(event.get('descricao',''))+'</strong><br>'+escape(detail)+'<br>'+escape(stamp)+'<br>'+escape(event.get('detalhe') or '')+'</div></div>',unsafe_allow_html=True)
+                    st.caption('Fonte: Correios • '+('Situação reconhecida: '+group(info['status']) if info['status'] else 'Evento sem classificação automática'))
+                else: st.caption('Nenhum evento confirmado pelos Correios.')
+            except CorreiosError as exc: st.caption(str(exc))
+            except Exception: st.caption('Consulta oficial indisponível.')
+        else: st.caption('Consulta interna não integrada. Use o portal oficial.')
+        st.caption('Situação registrada: '+group(d['status']))
     wa='https://wa.me/?text='+quote(msg,safe='')
     official=f'<a class="ulog-portal" href="{escape(url,quote=True)}" target="_blank" rel="noopener noreferrer">Portal da transportadora ↗</a>' if url.startswith('https://') else ''
     st.markdown(f'<div class="ulog-actions"><a class="ulog-wa" href="{escape(wa,quote=True)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{official}</div>',unsafe_allow_html=True)
@@ -275,6 +296,26 @@ def page(profile):
     with hist:
         try: rows=client().table('rastreamentos').select('*').order('criado_em',desc=True).limit(500).execute().data
         except Exception: st.error('Histórico indisponível. Verifique a instalação SQL.'); return
+        owner=str(profile['id'])
+        if st.session_state.get('ulog_oficial_owner')!=owner:
+            st.session_state['ulog_oficial_v38']={}
+            st.session_state['ulog_oficial_owner']=owner
+        force=st.button('Atualizar rastreamentos dos Correios',key='refresh_official38')
+        # Atualiza automaticamente ao abrir o painel, com cache de dois minutos.
+        correios=[r for r in rows if r['transportadora']=='Correios' and r['status']!='Entregue']
+        try:
+            with st.spinner('Consultando Correios...'):
+                official,_=obter_oficial([r['codigo'] for r in correios],force)
+            for r in correios:
+                info=official.get(r['codigo'])
+                status=info.get('status') if info else None
+                if status and status!=r['status']:
+                    try:
+                        updated=client().table('rastreamentos').update({'status':status}).eq('id',r['id']).eq('status',r['status']).execute().data
+                        if updated: r['status']=status
+                    except Exception: st.caption('Uma situação não pôde ser gravada; confira as permissões.')
+        except CorreiosError as exc: st.caption(str(exc)+' Situações anteriores preservadas.')
+        except Exception: st.caption('Consulta oficial indisponível. Situações anteriores preservadas.')
         import pandas as pd
         names={str(profile['id']):profile['nome']}
         if profile.get('cargo')=='administrador':
@@ -295,7 +336,7 @@ def page(profile):
             with col:
                 st.markdown(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>',unsafe_allow_html=True)
         selected=st.radio('Situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group37',label_visibility='collapsed')
-        st.caption('Até 500 registros recentes • situação manual')
+        st.caption('Até 500 registros recentes • Correios: consulta oficial; demais: situação manual')
         q=st.text_input('Buscar cliente, código ou destino',placeholder='Digite para buscar',label_visibility='collapsed').casefold()
         with st.expander('Filtros'):
             statuses=st.multiselect('Situação detalhada',STATUS,placeholder='Todas')
