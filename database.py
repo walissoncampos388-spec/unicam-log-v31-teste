@@ -89,8 +89,8 @@ def require_login():
     db = client()
     try:
         user = db.auth.get_user().user
-        profile = db.table('profiles').select('id,nome,cargo').eq('id',str(user.id)).single().execute().data
-        if profile['cargo'] not in ROLES: raise ValueError()
+        profile = db.table('profiles').select('id,nome,cargo,ativo').eq('id',str(user.id)).single().execute().data
+        if not profile.get('ativo') or profile['cargo'] not in ROLES: raise ValueError()
     except Exception:
         st.error('Sessão ou perfil indisponível. Entre novamente ou consulte o administrador.')
         if st.button('Voltar ao login'):

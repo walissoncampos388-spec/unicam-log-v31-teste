@@ -207,7 +207,15 @@ def page(profile):
     .ulog-step {min-width:0;overflow-wrap:anywhere;}
     </style>""",unsafe_allow_html=True)
     st.markdown('### Central de entregas')
-    st.caption('UNICAM LOG • V3.8 • Gestão logística')
+    st.caption('UNICAM LOG • V3.9 • Gestão logística')
+    vendedores={}
+    lista_ok=True
+    if profile['cargo'] in ('administrador','logistica'):
+        try:
+            vendedores={str(v['id']):v['nome'] for v in client().rpc('unicam_listar_vendedores').execute().data}
+        except Exception:
+            lista_ok=False
+            st.warning('Lista de vendedores indisponível. Novos cadastros bloqueados.')
     hist,tab=st.tabs(['Monitoramento','＋ Novo envio'])
     with tab:
         try: existing=existing_pairs(); lookup_ok=True
@@ -264,8 +272,14 @@ def page(profile):
                         if attempts.get(key): st.caption('Cidade consultada pelo CEP: '+attempts[key])
                         else: st.caption('CEP não validado. Cidade opcional; tente novamente se desejar.')
                 row=fields(prefix,d)
+                row['usuario_id']=str(profile['id'])
+                if profile['cargo']=='vendedor':
+                    row['vendedor_id']=str(profile['id'])
+                    st.caption('Vendedor responsável: '+profile['nome'])
+                else:
+                    row['vendedor_id']=st.selectbox('Vendedor responsável', [None]+list(vendedores), format_func=lambda v: vendedores.get(v,'Selecione o vendedor'), key=prefix+'seller')
                 pair=(row['transportadora'],row['codigo'])
-                valid=bool(all(row[k] for k in ('transportadora','codigo')))
+                valid=lista_ok and bool(all(row[k] for k in ('transportadora','codigo','vendedor_id')))
                 if row['transportadora']=='Correios': valid=valid and bool(re.fullmatch(r'[A-Z]{2}\d{9}BR',row['codigo']))
                 if row['transportadora']=='J&T Express': valid=valid and bool(re.fullmatch(r'\d{15}',row['codigo']))
                 repeated=valid and pair in seen
@@ -306,6 +320,8 @@ def page(profile):
         try:
             with st.spinner('Consultando Correios...'):
                 official,_=obter_oficial([r['codigo'] for r in correios],force)
+            if force:
+                st.info(f'Consulta concluída: {len(official)} de {len(correios)} envios com retorno oficial.')
             for r in correios:
                 info=official.get(r['codigo'])
                 status=info.get('status') if info else None
@@ -319,13 +335,15 @@ def page(profile):
         import pandas as pd
         names={str(profile['id']):profile['nome']}
         if profile.get('cargo')=='administrador':
-            ids=list({str(r['usuario_id']) for r in rows})
+            ids=list({str(r[k]) for r in rows for k in ('usuario_id','vendedor_id') if r.get(k)})
             try:
                 for i in range(0,len(ids),50):
                     for person in client().table('profiles').select('id,nome').in_('id',ids[i:i+50]).execute().data:
                         names[str(person['id'])]=person['nome']
             except Exception: pass
-        def seller(r): return names.get(str(r['usuario_id']),'Não identificado')
+        names.update(vendedores)
+        def seller(r): return names.get(str(r['vendedor_id']),'Vendedor não identificado') if r.get('vendedor_id') else 'Sem vínculo'
+        def creator(r): return names.get(str(r['usuario_id']),'Não identificado')
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
         colors=['#475569','#64748b','#2563eb','#b45309','#15803d','#b91c1c']
@@ -355,7 +373,7 @@ def page(profile):
             with st.container(border=True):
                 left,right=st.columns([3,1])
                 with left:
-                    st.markdown(f'<div class="ulog-shipment"><strong>{escape(r["cliente"] or "Cliente não informado")}</strong><br><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>{escape(seller(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
+                    st.markdown(f'<div class="ulog-shipment"><strong>{escape(r["cliente"] or "Cliente não informado")}</strong><br><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>Vendedor: {escape(seller(r))} · Cadastro: {escape(creator(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
                 with right: st.markdown(f'<span class="ulog-pill" style="color:{color}">{g}</span>',unsafe_allow_html=True)
                 if g!='Com problema':
                     steps=list(GROUPS)[:4]; pos=steps.index(g)
