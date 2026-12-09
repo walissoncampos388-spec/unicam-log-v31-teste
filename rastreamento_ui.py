@@ -9,34 +9,57 @@ CARRIERS=['Correios','J&T Express','Jadlog','Azul Cargo','Braspress','Carvalima'
 STATUS=['Aguardando postagem','Postado','Em trânsito','Entregue','Atrasado','Com ocorrência','Extraviado']
 
 def extract(data, pdf):
-    from PIL import Image, ImageOps
-    import zxingcpp
-    text=''; codes=set(); im=None
+    from PIL import Image, ImageOps, ImageFilter
+    text=''; codes=set(); im=None; diag=[]
     if pdf:
         from pypdf import PdfReader
         reader=PdfReader(io.BytesIO(data))
         if len(reader.pages)!=1: raise ValueError('Uma etiqueta por PDF.')
         text=reader.pages[0].extract_text() or ''
+        diag.append(f'Texto PDF: {len(text.strip())} caracteres')
         if len(text.strip())<30:
             import pypdfium2
             doc=pypdfium2.PdfDocument(data)
-            im=doc[0].render(scale=2).to_pil().copy()
+            im=doc[0].render(scale=3).to_pil().copy()
             doc.close()
     else:
         im=Image.open(io.BytesIO(data))
         if im.width*im.height>25000000: raise ValueError('Imagem muito grande.')
         im=ImageOps.exif_transpose(im).convert('RGB')
     if im is not None:
+        diag.append(f'Imagem original: {im.width} x {im.height}')
         im.thumbnail((2400,2400))
-        for result in zxingcpp.read_barcodes(im):
-            c=re.sub(r'\s','',result.text.upper())
-            if re.fullmatch(r'[A-Z]{2}\d{9}BR|\d{15}',c): codes.add(c)
+        gray=ImageOps.autocontrast(ImageOps.grayscale(im))
+        factor=min(4,2400/max(gray.size))
+        if factor>1: gray=gray.resize(tuple(round(v*factor) for v in gray.size),Image.Resampling.LANCZOS)
+        gray=gray.filter(ImageFilter.UnsharpMask(radius=2,percent=130,threshold=3))
+        try:
+            import zxingcpp
+            for img in (im,gray):
+                for result in zxingcpp.read_barcodes(img):
+                    c=re.sub(r'\s','',result.text.upper())
+                    if re.fullmatch(r'[A-Z]{2}\d{9}BR|\d{15}',c): codes.add(c)
+                if codes: break
+            diag.append(f'Códigos candidatos: {len(codes)}')
+        except Exception as e: diag.append('Código de barras: '+type(e).__name__)
         try:
             import pytesseract
-            text += '\n'+pytesseract.image_to_string(im,lang='por',config='--psm 6',timeout=20)
-        except Exception:
-            pass
-    return parse_text(text,codes)
+            langs=pytesseract.get_languages(config='')
+            lang='por' if 'por' in langs else 'eng' if 'eng' in langs else None
+            if not lang: raise RuntimeError('Idioma OCR indisponível')
+            diag.append('OCR idioma: '+lang)
+            for psm in (6,11):
+                try:
+                    t=pytesseract.image_to_string(gray,lang=lang,config=f'--psm {psm}',timeout=15)
+                    diag.append(f'OCR modo {psm}: {len(t.strip())} caracteres')
+                    text += '\n'+t
+                    result=parse_text(t,codes)
+                    if all(result.get(k) for k in ('cliente','destino','nf','codigo')): break
+                except Exception as e: diag.append(f'OCR modo {psm}: '+type(e).__name__)
+        except Exception as e: diag.append('OCR indisponível: '+type(e).__name__)
+    d=parse_text(text,codes)
+    d['_diagnostico']=diag
+    return d
 
 def parse_text(text,codes=()):
     codes=set(codes); d={}
@@ -50,6 +73,7 @@ def parse_text(text,codes=()):
     m=re.search(r'DESTINAT[ÁA]RIO[^\n]*\n\s*([^\n]+)',dest,re.I)
     if m: d['cliente']=m.group(1).strip()
     m=re.search(r'(?<!\d)\d{5}[- ]?\d{3}\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*/\s*([A-Z]{2})\b',dest,re.I)
+    if not m: m=re.search(r'CIDADE\s*/\s*UF\s*\n\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*[-–/]\s*([A-Z]{2})\b',dest,re.I)
     if m: d['destino']=m.group(1).strip()+' – '+m.group(2).upper()
     m=re.search(r'NF\s*e?\s*N?\s*[°ºo.]?\s*\.?\s*(\d+)',text,re.I)
     if m: d['nf']=m.group(1)
@@ -58,7 +82,7 @@ def parse_text(text,codes=()):
 def fields(key,d,edit=False):
     a,b=st.columns(2)
     with a:
-        carrier=st.selectbox('Transportadora',CARRIERS,index=CARRIERS.index(d.get('transportadora','Correios')),key=key+'carrier',disabled=edit)
+        carrier=st.selectbox('Transportadora',CARRIERS,index=CARRIERS.index(d['transportadora']) if d.get('transportadora') in CARRIERS else None,placeholder='Selecione a transportadora',key=key+'carrier',disabled=edit)
         name=st.text_input('Cliente',d.get('cliente',''),key=key+'name').strip()
     with b:
         code=st.text_input('Rastreamento',d.get('codigo',''),key=key+'code',disabled=edit).strip().upper()
@@ -71,7 +95,7 @@ def fields(key,d,edit=False):
     return dict(transportadora=carrier,codigo=re.sub(r'\s','',code),cliente=name,destino=city,nf=nf,status=status,observacoes=notes)
 
 def message(d,key):
-    if not d['codigo']: return
+    if not d['codigo'] or not d['transportadora']: return
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
     msg=f"Olá, {d['cliente']}! Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\nDestino: {d['destino']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
     with st.expander('Mensagem para o cliente'):
@@ -106,9 +130,13 @@ def page(profile):
             entries.append((key,d))
         for key,d in entries:
             with st.container(border=True):
-                if mode!='Manual': st.caption('Confira a sugestão; campos não reconhecidos devem ser preenchidos.')
+                if mode!='Manual':
+                    st.caption('Confira a sugestão; campos não reconhecidos devem ser preenchidos.')
+                    with st.expander('Diagnóstico da leitura'):
+                        for item in d.get('_diagnostico',[]): st.text(item)
+                        st.caption('Campos reconhecidos: '+(', '.join(k for k in ('transportadora','codigo','cliente','destino','nf') if d.get(k)) or 'nenhum'))
                 row=fields('new'+key,d)
-                valid=bool(row['cliente'] and row['codigo'])
+                valid=bool(row['transportadora'] and row['cliente'] and row['codigo'])
                 if row['transportadora']=='Correios': valid=valid and bool(re.fullmatch(r'[A-Z]{2}\d{9}BR',row['codigo']))
                 if st.button('Salvar rastreamento',key='save'+key,disabled=not valid):
                     try: client().table('rastreamentos').insert(row).execute(); st.success('Rastreamento registrado.')
