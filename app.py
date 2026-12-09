@@ -29,7 +29,7 @@ st.set_page_config(
 
 # VERIFICAÇÃO DE QUERY PARAMS (SE O CLIENTE CLICOU NO LINK DIRETO)
 query_params = st.query_params
-rastreio_param = query_params.get("rastreio", "")
+rastreio_param = ""  # Acesso público desativado nesta versão de teste.
 transp_param = query_params.get("transp", "J&T Express")
 cliente_param = query_params.get("cliente", "")  # PARAMETRO NOME DO CLIENTE
 
@@ -494,7 +494,7 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.4.2</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.5</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     from database import require_login
     profile, allowed = require_login()
@@ -507,7 +507,7 @@ if not rastreio_param:
             if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.4.2')
+        st.caption('Ambiente de teste • V3.5')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')
@@ -1137,28 +1137,8 @@ elif st.session_state.tela_ativa == "rastreio" or rastreio_param:
     if (st.session_state.get("rastreio_gerado", False) and codigo_rastreio) or rastreio_param:
 
         if not rastreio_param:
-            context = getattr(st, "context", None)
-            if context and hasattr(context, "headers"):
-                headers = context.headers
-            elif isinstance(context, dict):
-                headers = context.get("headers", {})
-            else:
-                headers = {}
-
-            host_atual = headers.get("Host", "")
-            if not re.fullmatch(r"[a-zA-Z0-9-]+\.streamlit\.app", host_atual): host_atual = ""
-            
-            if os.getenv("UNICAM_BASE_URL"):
-                base_url = os.environ["UNICAM_BASE_URL"].rstrip("/")
-            elif host_atual:
-                base_url = f"https://{host_atual}"
-            else:
-                base_url = st.text_input("Endereço público deste aplicativo (HTTPS)", key="base_url_manual").rstrip("/")
-                if not re.fullmatch(r"https://[a-zA-Z0-9-]+\.streamlit\.app", base_url):
-                    st.info("Informe o endereço do ambiente atual para gerar o link.")
-                    st.stop()
-
-            link_rastreio_personalizado = f"{base_url}/?" + urllib.parse.urlencode({"rastreio": codigo_rastreio, "transp": transportadora_rastreio, "cliente": nome_cliente_rastreio.strip().split()[0][:40] if nome_cliente_rastreio.strip() else ""})
+            from tracking import portal
+            link_rastreio_personalizado = portal(transportadora_rastreio, codigo_rastreio, '')
 
             txt_saudacao = f"Olá, *{nome_cliente_rastreio}*!" if nome_cliente_rastreio else "Olá!"
             

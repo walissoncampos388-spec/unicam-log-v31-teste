@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+const name='__Host-unicam_v35_session';
+function send(type, data={}) { window.parent.postMessage({isStreamlitMessage:true,type,...data}, '*'); }
+function read(){const item=document.cookie.split('; ').find(x=>x.startsWith(name+'='));return item?item.slice(name.length+1):'';}
+window.addEventListener('message', e=>{if(e.source!==window.parent||e.origin!==location.origin||e.data?.type!=='streamlit:render')return; const a=e.data.args||{}; let error=false; try {if(a.action==='set'&&/^[A-Za-z0-9_-]{43}$/.test(a.token)){document.cookie=name+'='+a.token+'; Path=/; Max-Age=43200; Secure; SameSite=Strict';}else if(a.action==='clear'){document.cookie=name+'=; Path=/; Max-Age=0; Secure; SameSite=Strict';}}catch(_){error=true;} send('streamlit:setComponentValue',{value:{token:read(),nonce:a.nonce,error},dataType:'json'});send('streamlit:setFrameHeight',{height:0});});
+send('streamlit:componentReady',{apiVersion:1});send('streamlit:setFrameHeight',{height:0});
+</script></body></html>

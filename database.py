@@ -5,44 +5,91 @@ from supabase import create_client
 
 ROLES = {'administrador': {'inicio','cotacao','rastreio','pedido','embalagem','etiqueta','historico'}, 'vendedor': {'inicio','cotacao','rastreio','pedido','historico'}, 'logistica': {'inicio','cotacao','rastreio','pedido','embalagem','etiqueta','historico'}, 'financeiro': {'inicio','historico'}}
 
+# Test-only browser session: opaque cookie, credentials stay on server.
+import secrets
+import threading
+from pathlib import Path
+import streamlit.components.v1 as components
+
+SESSION_SECONDS = 12 * 3600
+_cookie = components.declare_component('unicam_session_cookie', path=str(Path(__file__).parent / 'session_cookie'))
+
+@st.cache_resource
+def _vault():
+    return {}, threading.RLock()
+
+
+def _lookup(token):
+    vault, lock = _vault()
+    with lock:
+        now = time.time()
+        for k in list(vault):
+            if vault[k][0] <= now: vault.pop(k, None)
+        return vault.get(token)
+
+def _register(db):
+    vault, lock = _vault()
+    token = secrets.token_urlsafe(32)
+    with lock:
+        if len(vault) >= 1000: raise RuntimeError('Limite de sessões')
+        vault[token] = (time.time()+SESSION_SECONDS, db)
+    return token
+
 def client():
-    if '_db' not in st.session_state:
-        st.session_state['_db'] = create_client(st.secrets['SUPABASE_URL'], st.secrets['SUPABASE_KEY'])
-    return st.session_state['_db']
+    token = st.session_state.get('_session_token', '')
+    entry = _lookup(token)
+    if not entry: raise RuntimeError('Sessão expirada')
+    return entry[1]
 
 def clear_session():
-    for key in list(st.session_state):
-        del st.session_state[key]
+    token = st.session_state.get('_session_token', '')
+    vault, lock = _vault()
+    with lock: vault.pop(token, None)
+    for key in list(st.session_state): del st.session_state[key]
+    st.session_state['_cookie_action'] = 'clear'
+    st.session_state['_cookie_nonce'] = str(uuid.uuid4())
 
 def require_login():
-    try:
-        db = client()
-    except Exception:
-        st.error('Banco não configurado. Confira os Secrets SUPABASE_URL e SUPABASE_KEY.')
-        st.stop()
-    if not st.session_state.get('_signed_in'):
+    action = st.session_state.get('_cookie_action', 'read')
+    nonce = st.session_state.setdefault('_cookie_nonce', str(uuid.uuid4()))
+    token = st.session_state.get('_session_token', '')
+    result = _cookie(action=action, token=token if action=='set' else '', nonce=nonce, key='unicam_cookie', default=None)
+    if action in ('set','clear') and result and result.get('nonce') == nonce:
+        st.session_state['_cookie_action'] = 'read'
+        st.session_state['_cookie_nonce'] = str(uuid.uuid4())
+        if action=='set' and result.get('token') != token:
+            st.warning('O navegador não aceitou o cookie. O login poderá ser perdido ao atualizar.')
+    if not token and action=='read':
+        if result is None or result.get('nonce') != nonce:
+            st.info('Verificando sessão...'); st.stop()
+        candidate = result.get('token','')
+        if _lookup(candidate):
+            token = candidate
+            st.session_state['_session_token'] = token
+    if not _lookup(token):
+        if token:
+            clear_session(); st.rerun()
         st.title('UNICAM LOG | Acesso interno')
-        with st.form('login'):
+        with st.form('login', clear_on_submit=True):
             email = st.text_input('E-mail')
             password = st.text_input('Senha', type='password')
             submitted = st.form_submit_button('Entrar', type='primary')
         if submitted:
             try:
+                db = create_client(st.secrets['SUPABASE_URL'], st.secrets['SUPABASE_KEY'])
                 result = db.auth.sign_in_with_password({'email':email.strip(), 'password':password})
                 if not result.session: raise ValueError()
-                st.session_state['_signed_in'] = True
-                st.rerun()
+                st.session_state['_session_token'] = _register(db)
+                st.session_state['_cookie_action'] = 'set'
+                st.session_state['_cookie_nonce'] = str(uuid.uuid4())
             except Exception:
-                st.error('Não foi possível entrar. Confira suas credenciais.')
+                st.error('Não foi possível entrar. Confira suas credenciais e a configuração.')
+            else: st.rerun()
         st.stop()
+    db = client()
     try:
-        cached = st.session_state.get('_profile_cache')
-        if cached and time.monotonic() - cached[0] < 30:
-            profile = cached[1]
-        else:
-            user = db.auth.get_user().user
-            profile = db.table('profiles').select('id,nome,cargo').eq('id',str(user.id)).single().execute().data
-            st.session_state['_profile_cache'] = (time.monotonic(), profile)
+        user = db.auth.get_user().user
+        profile = db.table('profiles').select('id,nome,cargo').eq('id',str(user.id)).single().execute().data
         if profile['cargo'] not in ROLES: raise ValueError()
     except Exception:
         st.error('Sessão ou perfil indisponível. Entre novamente ou consulte o administrador.')
@@ -53,9 +100,10 @@ def require_login():
         st.write(profile['nome'])
         st.caption(profile['cargo'].capitalize())
         if st.button('Sair do sistema'):
+            clear_session()
             try: db.auth.sign_out()
             except Exception: pass
-            clear_session(); st.rerun()
+            st.rerun()
     return profile, ROLES[profile['cargo']]
 
 def quote_save_button(record, profile):
