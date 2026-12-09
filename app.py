@@ -346,6 +346,37 @@ st.markdown(
             width: 100% !important;
             margin-top: 8px !important;
         }
+
+        @media (max-width: 640px) {
+          .block-container {padding: 3.4rem .85rem 1.5rem !important;}
+          [data-testid="stVerticalBlock"] {gap:.65rem !important;}
+          [data-testid="stHorizontalBlock"] {gap:.5rem !important; flex-wrap:wrap !important;}
+          [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"],
+          [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .ulog-kpi) > [data-testid="stColumn"] {flex: 1 1 calc(50% - .5rem) !important; width:calc(50% - .5rem) !important; min-width:0 !important;}
+          [data-testid="stMetric"] {padding:.55rem .65rem;border:1px solid #dce5ef;border-radius:10px;background:white;}
+          [data-testid="stMetricValue"] {font-size:clamp(1.1rem,5vw,1.65rem) !important;white-space:normal !important;overflow-wrap:anywhere;}
+          [data-testid="stMetricLabel"] {white-space:normal !important;}
+          h1 {font-size:1.65rem !important;line-height:1.2 !important;}
+          h2 {font-size:1.35rem !important;} h3 {font-size:1.15rem !important;}
+          h1,h2,h3,p {overflow-wrap:anywhere;}
+          [data-testid="stMarkdownContainer"] hr {margin:.6rem 0 !important;}
+          .ulog-brand {padding:12px !important;gap:10px !important;}
+          .ulog-brand img {width:62px !important;}
+          .ulog-brand-title {font-size:20px !important;line-height:1.2;}
+          .ulog-brand small {font-size:11px;}
+          .bloco-etapa,.card-frete {padding:12px !important;margin-bottom:8px !important;}
+          .card-frete {gap:8px;overflow-wrap:anywhere;}
+          .card-frete > * {min-width:0;}
+          .titulo-etapa {margin-bottom:8px !important;font-size:14px !important;}
+          [data-testid="stButton"] button,[data-testid="stDownloadButton"] button,[data-testid="stLinkButton"] a {min-height:44px;white-space:normal;}
+          [data-testid="stCodeBlock"] pre,[data-testid="stCodeBlock"] code {white-space:pre-wrap !important;overflow-wrap:anywhere !important;word-break:break-word !important;font-size:12px !important;}
+          [data-testid="stFileUploaderDropzone"] {padding:.65rem !important;flex-wrap:wrap;}
+          [data-testid="stFileUploaderDropzone"] small {font-size:11px;}
+          .ulog-kpi {padding:7px 10px !important;}
+          .ulog-actions a {min-width:0 !important;font-size:13px;padding:10px 6px !important;}
+          .ulog-step {font-size:10px !important;}
+          .ulog-shipment {overflow-wrap:anywhere;}
+        }
     </style>
 """,
     unsafe_allow_html=True,
@@ -494,7 +525,7 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.9.1</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown(f"""<div class='ulog-brand' style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div class='ulog-brand-title' style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.9.2</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     from database import require_login
     profile, allowed = require_login()
@@ -507,7 +538,7 @@ if not rastreio_param:
             if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.9.1')
+        st.caption('Ambiente de teste • V3.9.2')
     if st.session_state.tela_ativa=='inicio':
         st.title('Central de operações')
         st.caption('Escolha uma ferramenta para começar.')
