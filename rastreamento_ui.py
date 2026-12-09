@@ -105,10 +105,10 @@ def fields(key,d,edit=False):
     a,b=st.columns(2)
     with a:
         carrier=st.selectbox('Transportadora',CARRIERS,index=CARRIERS.index(d['transportadora']) if d.get('transportadora') in CARRIERS else None,placeholder='Selecione a transportadora',key=key+'carrier',disabled=edit)
-        name=st.text_input('Cliente',d.get('cliente',''),key=key+'name').strip()
+        name=st.text_input('Cliente (opcional)',d.get('cliente',''),key=key+'name').strip()
     with b:
         code=st.text_input('Rastreamento',d.get('codigo',''),key=key+'code',disabled=edit).strip().upper()
-        city=st.text_input('Cidade / UF',d.get('destino',''),key=key+'city').strip()
+        city=st.text_input('Cidade / UF (opcional)',d.get('destino',''),key=key+'city').strip()
     with st.expander('Informações adicionais'):
         a,b=st.columns(2)
         with a: nf=st.text_input('NF (opcional)',d.get('nf',''),key=key+'nf').strip()
@@ -119,7 +119,9 @@ def fields(key,d,edit=False):
 def message(d,key):
     if not d['codigo'] or not d['transportadora']: return
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
-    msg=f"Olá, {d['cliente']}! Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\nDestino: {d['destino']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
+    greeting=f"Olá, {d['cliente']}!" if d['cliente'] else 'Olá!'
+    destination=f"\nDestino: {d['destino']}" if d['destino'] else ''
+    msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}{destination}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
     with st.expander('Mensagem para o cliente'):
         st.code(msg,language=None)
     st.link_button('Enviar pelo WhatsApp','https://wa.me/?text='+quote(msg))
@@ -161,14 +163,14 @@ def page(profile):
             except Exception: d={}; st.warning('Leitura indisponível. Preencha manualmente.')
             entries.append((key,d))
         if mode!='Manual' and entries:
-            st.caption(f'{len(entries)} etiquetas únicas • confira antes de salvar')
+            st.caption(f'{len(entries)} arquivos distintos • confira antes de salvar. Apenas transportadora e código são obrigatórios.')
         saved=st.session_state.setdefault('rastreio_salvos_366',{})
         pending=[]; seen=set()
         for key,d in entries:
             prefix='new'+key
             name=st.session_state.get(prefix+'name',d.get('cliente',''))
             code=st.session_state.get(prefix+'code',d.get('codigo',''))
-            title=f"{name or 'Destinatário pendente'} | {code or 'Código pendente'}"
+            title=f"{name or 'Cliente não informado'} | {code or 'Código pendente'}"
             with (st.expander(title,expanded=len(entries)==1) if mode!='Manual' else st.container(border=True)):
                 if mode!='Manual':
                     with st.expander('Diagnóstico da leitura'):
@@ -176,17 +178,23 @@ def page(profile):
                         st.caption('Campos reconhecidos: '+(', '.join(k for k in ('transportadora','codigo','cliente','destino','nf') if d.get(k)) or 'nenhum'))
                     if d.get('_cep'):
                         st.caption('CEP identificado: '+d['_cep'])
-                        if st.button('Validar cidade pelo CEP',key='cep'+key):
+                        retry=st.button('Validar cidade pelo CEP',key='cep'+key)
+                        attempts=st.session_state.setdefault('rastreio_cep_367',{})
+                        if retry or key not in attempts:
                             try:
                                 import requests
                                 response=requests.get('https://viacep.com.br/ws/'+d['_cep']+'/json/',timeout=5)
                                 response.raise_for_status(); address=response.json()
                                 if address.get('erro') or not address.get('localidade') or not address.get('uf'): raise ValueError()
-                                st.session_state[prefix+'city']=address['localidade']+' – '+address['uf']
-                            except Exception: st.warning('CEP não validado. Confira manualmente.')
+                                attempts[key]=address['localidade']+' – '+address['uf']
+                                if retry or prefix+'city' not in st.session_state:
+                                    st.session_state[prefix+'city']=attempts[key]
+                            except Exception: attempts[key]=None
+                        if attempts.get(key): st.caption('Cidade consultada pelo CEP: '+attempts[key])
+                        else: st.caption('CEP não validado. Cidade opcional; tente novamente se desejar.')
                 row=fields(prefix,d)
                 pair=(row['transportadora'],row['codigo'])
-                valid=bool(all(row[k] for k in ('transportadora','cliente','codigo','destino')))
+                valid=bool(all(row[k] for k in ('transportadora','codigo')))
                 if row['transportadora']=='Correios': valid=valid and bool(re.fullmatch(r'[A-Z]{2}\d{9}BR',row['codigo']))
                 if row['transportadora']=='J&T Express': valid=valid and bool(re.fullmatch(r'\d{15}',row['codigo']))
                 duplicate=pair in seen or pair in saved
@@ -199,13 +207,15 @@ def page(profile):
                 if valid:
                     with st.expander('Compartilhar / consultar'): message(row,prefix)
         if mode!='Manual' and entries:
+            if st.session_state.get('rastreio_batch_result'): st.info(st.session_state.pop('rastreio_batch_result'))
             a,b,c=st.columns(3)
             a.metric('Importados',len(entries)); b.metric('Prontos',len(pending)); c.metric('Revisar / salvos',len(entries)-len(pending))
             if st.button(f'Salvar todos os válidos ({len(pending)})',key='batch366',disabled=not pending,type='primary'):
                 count=0
                 for pair,row in pending:
                     if save_row(row): saved[pair]=True; count+=1
-                st.info(f'{count} de {len(pending)} registros confirmados. Os demais precisam de revisão.')
+                st.session_state['rastreio_batch_result']=f'{count} de {len(pending)} registros confirmados. Confira o histórico.'
+                st.rerun()
     with hist:
         try: rows=client().table('rastreamentos').select('*').order('criado_em',desc=True).limit(500).execute().data
         except Exception: st.error('Histórico indisponível. Verifique a instalação SQL.'); return
@@ -235,7 +245,7 @@ def page(profile):
         byid={r['id']:r for r in rows}
         chosen=st.selectbox('Abrir registro',list(byid),format_func=lambda i: byid[i]['cliente']+' | '+byid[i]['codigo'])
         row=fields('edit'+chosen,byid[chosen],True)
-        if st.button('Atualizar registro',disabled=not bool(row['cliente'])):
+        if st.button('Atualizar registro',disabled=False):
             try:
                 result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',chosen).execute()
                 if not result.data: st.error('Atualização não confirmada.')
