@@ -137,13 +137,17 @@ def message(d,key):
     msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}{destination}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
     with st.expander('Mensagem para o cliente'):
         st.code(msg,language=None)
-    st.link_button('Enviar pelo WhatsApp','https://wa.me/?text='+quote(msg))
-    if url: st.link_button('Portal da transportadora',url)
-    if st.button('Consultar movimentações',key=key+'events'):
+    a,b,c=st.columns(3)
+    with a: st.link_button('WhatsApp','https://wa.me/?text='+quote(msg),use_container_width=True)
+    with b:
+        if url: st.link_button('Portal da transportadora',url,use_container_width=True)
+    with c: clicked=st.button('Consultar movimentações',key=key+'events',use_container_width=True)
+    if clicked:
         events,notice=consultar(d['transportadora'],d['codigo'])
         if events:
             for e in events: st.write(e)
         else: st.info(notice)
+
 
 def save_row(row):
     try:
@@ -157,14 +161,19 @@ def save_row(row):
 
 def page(profile):
     st.markdown("""<style>
-    .ulog-hero {background:linear-gradient(115deg,#10234b,#234e83);color:white;padding:24px 28px;border-radius:18px;margin-bottom:16px;}
-    .ulog-hero h2 {color:white;margin:0;padding:0;font-size:26px;}
-    .ulog-hero p {color:#dbeafe;margin:6px 0 0;font-size:14px;}
-    .ulog-kpi {border:1px solid #dce5ef;border-top:4px solid var(--accent);border-radius:13px;padding:12px;background:rgba(127,150,180,.06);min-height:94px;}
-    .ulog-kpi small {font-size:12px;font-weight:600;} .ulog-kpi strong {display:block;font-size:28px;line-height:1.3;color:var(--accent);}
-    .ulog-shipment {padding:3px 0;} .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:700;background:#e8eef7;color:#234e83;}
-    </style><div class="ulog-hero"><small>UNICAM LOG &nbsp; / &nbsp; OPERAÇÕES</small><h2>Monitoramento de entregas</h2><p>Organize seus envios, acompanhe ocorrências e mantenha seus clientes informados.</p></div>""",unsafe_allow_html=True)
-    tab,hist=st.tabs(['＋ Novo envio','Monitoramento'])
+    .ulog-kpi {border:1px solid #dce5ef;border-radius:10px;padding:8px 10px;background:rgba(127,150,180,.04);border-top:3px solid var(--accent);}
+    .ulog-kpi small {font-size:12px;font-weight:600;} .ulog-kpi strong {display:block;font-size:24px;line-height:1.2;color:var(--accent);}
+    .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:3px 9px;font-size:12px;font-weight:700;background:#e8eef7;}
+    .ulog-track {display:flex;align-items:flex-start;margin:12px 0 4px;gap:0;}
+    .ulog-step {flex:1;text-align:center;font-size:11px;position:relative;}
+    .ulog-step:not(:last-child):after {content:'';position:absolute;top:10px;left:50%;width:100%;height:2px;background:#cbd5e1;z-index:0;}
+    .ulog-step.done:not(:last-child):after {background:#2563eb;}
+    .ulog-dot {position:relative;z-index:1;display:block;margin:0 auto 5px;width:22px;height:22px;border-radius:50%;background:#e2e8f0;color:#475569;line-height:22px;font-weight:700;}
+    .ulog-step.done .ulog-dot,.ulog-step.current .ulog-dot {background:#2563eb;color:white;}
+    </style>""",unsafe_allow_html=True)
+    st.markdown('### Central de entregas')
+    st.caption('UNICAM LOG • V3.7 • Gestão logística')
+    hist,tab=st.tabs(['Monitoramento','＋ Novo envio'])
     with tab:
         try: existing=existing_pairs(); lookup_ok=True
         except Exception: existing=set(); lookup_ok=False; st.error('Não foi possível conferir registros existentes. Salvamento bloqueado temporariamente.')
@@ -267,17 +276,13 @@ def page(profile):
         colors=['#475569','#64748b','#2563eb','#b45309','#15803d','#b91c1c']
         labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
         labels['Todos']=f'Todos ({len(rows)})'
-        st.subheader('Visão geral')
-        for start in (0,3):
-            for col,g,color in zip(st.columns(3),options[start:start+3],colors[start:start+3]):
-                n=len(rows) if g=='Todos' else sum(group(r['status'])==g for r in rows)
-                with col:
-                    st.markdown(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>',unsafe_allow_html=True)
-                    if st.button('Ver '+g.lower(),key='filter369'+g,use_container_width=True):
-                        st.session_state['hist_group369']=g
-        selected=st.radio('Filtrar por situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group369')
+        for col,g,color in zip(st.columns(6),options,colors):
+            n=len(rows) if g=='Todos' else sum(group(r['status'])==g for r in rows)
+            with col:
+                st.markdown(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>',unsafe_allow_html=True)
+        selected=st.radio('Situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group37',label_visibility='collapsed')
         st.caption('Até 500 registros recentes • situação manual')
-        q=st.text_input('Buscar cliente, código ou destino').casefold()
+        q=st.text_input('Buscar cliente, código ou destino',placeholder='Digite para buscar',label_visibility='collapsed').casefold()
         with st.expander('Filtros'):
             statuses=st.multiselect('Situação detalhada',STATUS,placeholder='Todas')
             carriers=st.multiselect('Transportadora',CARRIERS,placeholder='Todas')
@@ -291,34 +296,25 @@ def page(profile):
         pages=(len(rows)+page_size-1)//page_size
         pg=st.selectbox('Página',list(range(1,pages+1)),key='hist_page369') if pages>1 else 1
         for r in rows[(pg-1)*page_size:pg*page_size]:
+            rid=str(r['id']); g=group(r['status']); color=colors[options.index(g)]
             with st.container(border=True):
                 left,right=st.columns([3,1])
                 with left:
                     st.markdown(f'<div class="ulog-shipment"><strong>{escape(r["cliente"] or "Cliente não informado")}</strong><br><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>{escape(seller(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
-                with right:
-                    g=group(r['status']); color=colors[options.index(g)]
-                    st.markdown(f'<span class="ulog-pill" style="color:{color}">{g}</span>',unsafe_allow_html=True)
-                    if st.button('Acompanhar',key='open369'+str(r['id']),use_container_width=True): st.session_state['chosen369']=str(r['id'])
-        chosen=st.session_state.get('chosen369')
-        if chosen not in byid: return
-        current=byid[chosen]
-        with st.container(border=True):
-            st.subheader('Acompanhar pedido')
-            st.write(current['cliente'] or 'Cliente não informado')
-            st.caption(current['transportadora']+' • '+current['codigo'])
-            st.info('Situação interna: '+group(current['status'])+' • atualização manual')
-            steps=['Preparando','Enviado','Em trânsito','Entregue']
-            g=group(current['status'])
-            if g in steps:
-                st.progress((steps.index(g)+1)/4,text=' → '.join(steps))
-            else: st.warning('Envio com ocorrência. Consulte a transportadora.')
-            message(current,'preview'+chosen)
-        st.subheader('Editar informações internas')
-        row=fields('edit'+chosen,current,True)
-        if st.button('Atualizar registro',disabled=False):
-            try:
-                result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',current['id']).execute()
-                if not result.data: st.error('Atualização não confirmada.')
-                else: st.rerun()
-            except Exception: st.error('Não foi possível atualizar.')
-
+                with right: st.markdown(f'<span class="ulog-pill" style="color:{color}">{g}</span>',unsafe_allow_html=True)
+                if g!='Com problema':
+                    steps=list(GROUPS)[:4]; pos=steps.index(g)
+                    html=''.join(f'<div class="ulog-step {"done" if i<pos else "current" if i==pos else ""}"><span class="ulog-dot">{"✓" if i<pos else i+1}</span>{step}</div>' for i,step in enumerate(steps))
+                    st.markdown('<div class="ulog-track">'+html+'</div>',unsafe_allow_html=True)
+                else: st.warning('Envio com ocorrência. Consulte a transportadora.')
+                with st.expander('Acompanhar / compartilhar'):
+                    st.caption('Situação interna manual: '+g+' • consulte o portal para a situação real.')
+                    message(r,'preview37'+rid)
+                with st.expander('Editar informações internas'):
+                    row=fields('edit37'+rid,r,True)
+                    if st.button('Atualizar registro',key='update37'+rid):
+                        try:
+                            result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',r['id']).execute()
+                            if not result.data: st.error('Atualização não confirmada.')
+                            else: st.rerun()
+                        except Exception: st.error('Não foi possível atualizar.')
