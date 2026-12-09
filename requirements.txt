@@ -7,3 +7,6 @@ st-copy-to-clipboard
 pypdf>=5,<7
 reportlab>=4,<5
 supabase>=2.10,<3
+
+zxing-cpp>=2.3,<3
+Pillow>=10,<13
