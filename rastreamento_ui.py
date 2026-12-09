@@ -70,8 +70,28 @@ def parse_text(text,codes=()):
     elif re.search(r'Correios',text,re.I): d['transportadora']='Correios'
     elif re.search(r'J\s*&\s*T',text,re.I): d['transportadora']='J&T Express'
     dest=re.split(r'REMETENTE',text,flags=re.I)[0]
-    m=re.search(r'DESTINAT[ÁA]RIO[^\n]*\n\s*([^\n]+)',dest,re.I)
-    if m: d['cliente']=m.group(1).strip()
+    def clean_name(value):
+        # Remove OCR artifacts after a run of separator strokes; preserve company prefixes.
+        value=re.split(r'\s*[—–_]{2,}|\s*-{2,}',value,maxsplit=1)[0].strip(' :|–—_')
+        value=re.sub(r'\s+',' ',value)
+        if not re.search(r'[A-Za-zÀ-ÿ]{2}',value): return ''
+        if re.match(r'^(?:RUA|AV(?:ENIDA)?|ALAMEDA|TRAVESSA|RODOVIA|CEP|BAIRRO|CONJUNTO|QUADRA|ASSINATURA|DOCUMENTO|RECEBEDOR|CORREIOS|CIDADE|ENDEREÇO|CPF|CNPJ|CONTATO|TRANSPORTADORA|REMETENTE)\b',value,re.I): return ''
+        if re.search(r'\b\d{5}[- ]?\d{3}\b|\d{9,}',value): return ''
+        return value if len(value)<=100 else ''
+    lines=[x.strip() for x in dest.splitlines() if x.strip()]
+    for i,line in enumerate(lines):
+        m=re.match(r'^DESTINAT[ÁA]RIO\s*[:|]?\s*(.*)$',line,re.I)
+        if m:
+            candidate=clean_name(m.group(1)) or (clean_name(lines[i+1]) if i+1<len(lines) else '')
+            if candidate: d['cliente']=candidate; break
+    # Correios PDFs sometimes omit the white-on-black recipient heading.
+    # Use the line immediately before a street address, only inside the recipient block.
+    if not d.get('cliente') and d.get('transportadora')=='Correios':
+        for i,line in enumerate(lines):
+            if i and re.match(r'^(?:RUA|AV(?:ENIDA)?|ALAMEDA|TRAVESSA|RODOVIA|ESTRADA|PRAÇA)\b',line,re.I):
+                candidate=clean_name(lines[i-1])
+                if candidate and len(re.findall(r'[A-Za-zÀ-ÿ]+',candidate))>=2:
+                    d['cliente']=candidate; break
     m=re.search(r'(?<!\d)\d{5}[- ]?\d{3}\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*/\s*([A-Z]{2})\b',dest,re.I)
     if not m: m=re.search(r'CIDADE\s*/\s*UF\s*\n\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .\-]*?)\s*[-–/]\s*([A-Z]{2})\b',dest,re.I)
     if m: d['destino']=m.group(1).strip()+' – '+m.group(2).upper()
@@ -117,7 +137,7 @@ def page(profile):
         entries=[]
         if mode=='Manual': entries=[('manual',{})]
         for f in files:
-            data=f.getvalue(); key=hashlib.sha256(data).hexdigest()[:20]
+            data=f.getvalue(); key='365'+hashlib.sha256(data).hexdigest()[:20]
             if any(k==key for k,_ in entries): continue
             try:
                 if len(data)>10000000: raise ValueError()
