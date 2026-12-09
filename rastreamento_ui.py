@@ -101,6 +101,18 @@ def parse_text(text,codes=()):
     if m: d['nf']=m.group(1)
     return d
 
+GROUPS={'Preparando':['Aguardando postagem'],'Enviado':['Postado'],'Em trânsito':['Em trânsito'],'Entregue':['Entregue'],'Com problema':['Atrasado','Com ocorrência','Extraviado']}
+def group(status):
+    return next((g for g,values in GROUPS.items() if status in values),'Com problema')
+
+def existing_pairs():
+    pairs=set(); offset=0
+    while True:
+        rows=client().table('rastreamentos').select('transportadora,codigo').order('id').range(offset,offset+499).execute().data
+        pairs.update((r['transportadora'],r['codigo']) for r in rows)
+        if len(rows)<500: return pairs
+        offset+=500
+
 def fields(key,d,edit=False):
     a,b=st.columns(2)
     with a:
@@ -146,6 +158,8 @@ def page(profile):
     st.header('Central de rastreamento')
     tab,hist=st.tabs(['Novo rastreamento','Histórico de envios'])
     with tab:
+        try: existing=existing_pairs(); lookup_ok=True
+        except Exception: existing=set(); lookup_ok=False; st.error('Não foi possível conferir registros existentes. Salvamento bloqueado temporariamente.')
         mode=st.radio('Entrada',['Manual','Importar etiqueta'],horizontal=True)
         files=st.file_uploader('Fotos ou PDFs (uma etiqueta por arquivo)',type=['png','jpg','jpeg','pdf'],accept_multiple_files=True) if mode!='Manual' else []
         entries=[]
@@ -165,12 +179,15 @@ def page(profile):
         if mode!='Manual' and entries:
             st.caption(f'{len(entries)} arquivos distintos • confira antes de salvar. Apenas transportadora e código são obrigatórios.')
         saved=st.session_state.setdefault('rastreio_salvos_366',{})
-        pending=[]; seen=set()
+        pending=[]; seen=set(); counts={'Novos':0,'Já cadastrados':0,'Repetidos':0,'Pendentes':0}
+        summary=st.container()
         for key,d in entries:
             prefix='new'+key
             name=st.session_state.get(prefix+'name',d.get('cliente',''))
             code=st.session_state.get(prefix+'code',d.get('codigo',''))
-            title=f"{name or 'Cliente não informado'} | {code or 'Código pendente'}"
+            carrier=st.session_state.get(prefix+'carrier',d.get('transportadora'))
+            hint='Já cadastrado' if (carrier, re.sub(r'\s','',code).upper()) in existing else 'Conferir'
+            title=f"{hint} • {name or 'Cliente não informado'} | {code or 'Código pendente'}"
             with (st.expander(title,expanded=len(entries)==1) if mode!='Manual' else st.container(border=True)):
                 if mode!='Manual':
                     with st.expander('Diagnóstico da leitura'):
@@ -197,19 +214,23 @@ def page(profile):
                 valid=bool(all(row[k] for k in ('transportadora','codigo')))
                 if row['transportadora']=='Correios': valid=valid and bool(re.fullmatch(r'[A-Z]{2}\d{9}BR',row['codigo']))
                 if row['transportadora']=='J&T Express': valid=valid and bool(re.fullmatch(r'\d{15}',row['codigo']))
-                duplicate=pair in seen or pair in saved
+                repeated=valid and pair in seen
+                registered=valid and (pair in existing or pair in saved)
+                duplicate=repeated or registered
                 if valid: seen.add(pair)
-                if duplicate: st.info('Código repetido neste lote ou já salvo nesta sessão.')
-                elif not valid: st.warning('Revise os campos obrigatórios.')
-                else: pending.append((pair,row))
-                if st.button('Salvar rastreamento',key='save'+key,disabled=not valid or duplicate):
+                if repeated: counts['Repetidos']+=1; st.info('Repetido neste lote.')
+                elif registered: counts['Já cadastrados']+=1; st.info('Já cadastrado. Abra o histórico para complementar os dados.')
+                elif not valid or not lookup_ok: counts['Pendentes']+=1; st.warning('Revise os campos obrigatórios ou aguarde a consulta.')
+                else: counts['Novos']+=1; pending.append((pair,row))
+                if st.button('Salvar rastreamento',key='save'+key,disabled=not valid or duplicate or not lookup_ok):
                     if save_row(row): saved[pair]=True; st.rerun()
                 if valid:
                     with st.expander('Compartilhar / consultar'): message(row,prefix)
         if mode!='Manual' and entries:
             if st.session_state.get('rastreio_batch_result'): st.info(st.session_state.pop('rastreio_batch_result'))
-            a,b,c=st.columns(3)
-            a.metric('Importados',len(entries)); b.metric('Prontos',len(pending)); c.metric('Revisar / salvos',len(entries)-len(pending))
+            with summary:
+                cols=st.columns(4)
+                for col,(label,n) in zip(cols,counts.items()): col.metric(label,n)
             if st.button(f'Salvar todos os válidos ({len(pending)})',key='batch366',disabled=not pending,type='primary'):
                 count=0
                 for pair,row in pending:
@@ -230,25 +251,35 @@ def page(profile):
             except Exception: pass
         def seller(r): return names.get(str(r['usuario_id']),'Não identificado')
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
-        a,b,c=st.columns(3)
-        a.metric('Envios',len(rows)); b.metric('Em trânsito',sum(r['status']=='Em trânsito' for r in rows)); c.metric('Entregues',sum(r['status']=='Entregue' for r in rows))
+        options=['Todos']+list(GROUPS)
+        labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
+        labels['Todos']=f'Todos ({len(rows)})'
+        selected=st.radio('Filtrar por situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group368')
         st.caption('Até 500 registros recentes • situação manual')
         q=st.text_input('Buscar cliente, código ou destino').casefold()
         with st.expander('Filtros'):
-            statuses=st.multiselect('Situação',STATUS,placeholder='Todas')
+            statuses=st.multiselect('Situação detalhada',STATUS,placeholder='Todas')
             carriers=st.multiselect('Transportadora',CARRIERS,placeholder='Todas')
             sellers=st.multiselect('Vendedor',sorted({seller(r) for r in rows}),placeholder='Todos')
             period=st.date_input('Período',value=[],format='DD/MM/YYYY')
-        rows=[r for r in rows if (not statuses or r['status'] in statuses) and (not carriers or r['transportadora'] in carriers) and (not sellers or seller(r) in sellers) and (len(period)!=2 or period[0]<=date(r).date()<=period[1]) and q in ' '.join(str(r[k]) for k in ('cliente','codigo','destino')).casefold()]
+        rows=[r for r in rows if (selected=='Todos' or group(r['status'])==selected) and (not statuses or r['status'] in statuses) and (not carriers or r['transportadora'] in carriers) and (not sellers or seller(r) in sellers) and (len(period)!=2 or period[0]<=date(r).date()<=period[1]) and q in ' '.join(str(r[k]) for k in ('cliente','codigo','destino')).casefold()]
         if not rows: st.info('Nenhum registro.'); return
-        st.dataframe([{'Cliente':r['cliente'],'Transportadora':r['transportadora'],'Código':r['codigo'],'Destino':r['destino'],'Situação':r['status'],'Vendedor':seller(r),'Data':date(r).strftime('%d/%m/%Y %H:%M')} for r in rows],hide_index=True)
+        st.dataframe([{'Cliente':r['cliente'],'Transportadora':r['transportadora'],'Código':r['codigo'],'Destino':r['destino'],'Situação':group(r['status']),'Vendedor':seller(r),'Data':date(r).strftime('%d/%m/%Y %H:%M')} for r in rows],hide_index=True)
         byid={r['id']:r for r in rows}
         chosen=st.selectbox('Abrir registro',list(byid),format_func=lambda i: byid[i]['cliente']+' | '+byid[i]['codigo'])
-        row=fields('edit'+chosen,byid[chosen],True)
+        current=byid[chosen]
+        with st.container(border=True):
+            st.subheader('Acompanhar pedido')
+            st.write(current['cliente'] or 'Cliente não informado')
+            st.caption(current['transportadora']+' • '+current['codigo'])
+            st.info('Situação interna: '+group(current['status'])+' • atualização manual')
+            message(current,'preview'+chosen)
+        st.subheader('Editar informações internas')
+        row=fields('edit'+chosen,current,True)
         if st.button('Atualizar registro',disabled=False):
             try:
                 result=client().table('rastreamentos').update({k:v for k,v in row.items() if k not in ('transportadora','codigo')}).eq('id',chosen).execute()
                 if not result.data: st.error('Atualização não confirmada.')
                 else: st.rerun()
             except Exception: st.error('Não foi possível atualizar.')
-        message(row,'edit'+chosen)
+
