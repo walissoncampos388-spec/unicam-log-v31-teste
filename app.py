@@ -124,7 +124,7 @@ def cotar_frenet(
             for op in dados1.get("ShippingSevicesArray", []):
                 if str(op.get("Error", False)).lower() in ("false", "0", "none", ""):
                     nome_transp = op.get("Carrier", "").upper()
-                    if "JADLOG" not in nome_transp:
+                    if not any(x in nome_transp for x in ("JADLOG", "CORREIO", "SEDEX")) and nome_transp.strip() != "PAC":
                         nome_servico = op.get("ServiceDescription", "")
                         preco_raw = op.get("ShippingPrice")
                         if preco_raw is None:
@@ -864,6 +864,14 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     num_volumes,
                 )
 
+                from correios_api import cotar_correios
+                correios, status_correios = cotar_correios(cep_input, peso_total_calculado, comp, larg, alt, valor_para_seguro, num_volumes)
+                cotacoes_api.extend(correios)
+                cotacoes_api.sort(key=lambda x: float(x["VALOR_MINIMO"].replace(",", ".")))
+                if status_correios != "OK":
+                    st.warning("Correios — " + status_correios)
+                if status_frenet != "OK":
+                    st.caption("Frenet: outras transportadoras podem estar indisponíveis.")
                 if cotacoes_api:
                     st.markdown("### ⚡ Cotação Online")
                     for item in cotacoes_api:
@@ -898,7 +906,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                             unsafe_allow_html=True,
                         )
                 else:
-                    st.warning(f"⚠️ Diagnóstico API Frenet: {status_frenet}")
+                    st.warning("Nenhuma cotação online disponível.")
 
             if not df_fretes_fixos.empty:
                 resultados_fixos = df_fretes_fixos[
@@ -921,7 +929,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                             or nome_planilha in transp_api
                             for transp_api in transportadoras_online
                         )
-                        if not ja_existe_online:
+                        if not ja_existe_online and not any(x in nome_planilha for x in ("CORREIO", "SEDEX")) and nome_planilha != "PAC":
                             resultados_filtrados.append(row)
 
                     if resultados_filtrados:
