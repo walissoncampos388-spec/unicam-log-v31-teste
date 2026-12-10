@@ -13,7 +13,7 @@ from logistics import parse_pdf, WEIGHTS, split_rows, label_pdf, brl, separation
 def tools_page(page):
     if page=='pedido':
         st.header('Importar e unificar pedidos')
-        files=st.file_uploader('Selecione um ou mais pedidos PDF',type=['pdf'],accept_multiple_files=True)
+        files=st.file_uploader('Arraste ou selecione um ou mais pedidos PDF',type=['pdf'],accept_multiple_files=True)
         if not files: return
         rows=[]; seen=set(); orders=set(); docs=set(); ceps=set(); uncertain=False; totals_ok=True; destinations=[]
         for f in files:
@@ -57,7 +57,17 @@ def tools_page(page):
         if not totals_ok and not st.checkbox('Conferi manualmente os produtos e valores dos PDFs'): return
         dest=destinations[st.selectbox('Destinatário principal',range(len(destinations)),format_func=lambda i: destinations[i]['name']+' | '+destinations[i]['cep']+' | '+str(destinations[i]['order']))]; cep=dest['cep']; df=pd.DataFrame(rows); actual=df['Total PDF'].sum()
         a,b,c=st.columns(3); a.metric('Pedidos',len(orders)); b.metric('Unidades',int(df['Quantidade'].sum())); c.metric('Valor dos itens',brl(actual))
-        df['Enviar']=df['Quantidade']; edit=st.data_editor(df,disabled=list(df.columns[:-1]),column_config={'Enviar':st.column_config.NumberColumn(min_value=0,step=1,required=True)},hide_index=True,use_container_width=True)
+        df['Enviar']=df['Quantidade']
+        mode=st.radio('Modo de edição',['Lista','Tabela'],horizontal=True,key='split_mode393')
+        if mode=='Tabela':
+            edit=st.data_editor(df,disabled=list(df.columns[:-1]),column_config={'Enviar':st.column_config.NumberColumn(min_value=0,step=1,required=True)},hide_index=True,use_container_width=True)
+        else:
+            edit=df.copy(); batch=hashlib.sha256('|'.join(sorted(seen)).encode()).hexdigest()[:16]
+            for i,r in df.iterrows():
+                with st.container(border=True):
+                    st.write(str(r['Produto'])); st.caption(f"{r['Fornecedor']} • {int(r['Quantidade'])} peças")
+                    nsend=st.number_input('Enviar',min_value=0,max_value=int(r['Quantidade']),value=int(r['Quantidade']),step=1,key=f'split_{batch}_{i}')
+                    edit.loc[i,'Enviar']=nsend; st.caption(f"Guardar: {int(r['Quantidade'])-nsend} peças")
         if edit['Enviar'].isna().any() or (edit['Enviar']<0).any() or (edit['Enviar']>edit['Quantidade']).any() or (edit['Enviar']%1!=0).any(): st.error('Quantidade a enviar deve ser inteira e não exceder o pedido.'); return
         edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); responsive_table(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
         st.metric('Valor guardado',brl((edit['Guardar']*edit['Unitário']).sum())); st.download_button('Baixar separação PDF',separation_pdf(edit),'separacao.pdf','application/pdf'); st.download_button('Baixar separação CSV',edit.to_csv(index=False).encode('utf-8-sig'),'separacao.csv','text/csv'); n=st.number_input('Volumes',1,100,1,key='pdf_vol'); show_volumes(grouped,n)

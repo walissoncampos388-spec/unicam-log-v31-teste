@@ -161,11 +161,22 @@ def history_page(profile):
     a,b,c,d=st.columns(4)
     a.metric('Registros',len(df)); b.metric('Funcionários',df['Funcionário'].nunique()); c.metric('Peças',int(df['Peças'].sum())); d.metric('Peso kg',f"{df['Peso kg'].sum():.2f}".replace('.',','))
     df['Data/hora']=df['Data/hora'].dt.strftime('%d/%m/%Y %H:%M:%S')
-    responsive_table(df.drop(columns=['ID','Cotação']),hide_index=True,use_container_width=True)
+    mode=st.radio('Visualização',['Lista','Tabela'],horizontal=True,key='history_mode393')
+    if mode=='Tabela': responsive_table(df.drop(columns=['ID','Cotação']),hide_index=True,use_container_width=True)
+    else:
+        page_size=10
+        pages=max(1,(len(df)+page_size-1)//page_size)
+        page=st.selectbox('Página',range(1,pages+1),key='history_page393') if pages>1 else 1
+        for _,r in df.iloc[(page-1)*page_size:page*page_size].iterrows():
+            with st.container(border=True):
+                st.write(str(r['Destino'])); st.caption(f"{r['Data/hora']} • {r['Funcionário']} • {r['Peças']} peças • {r['Peso kg']} kg")
+                a,b=st.columns(2)
+                a.button('✎ Editar texto',key='hist_edit_'+str(r['ID']),on_click=lambda rid=r['ID']: st.session_state.update({'history_selected393':rid,'history_picker393':rid}))
+                b.link_button('Compartilhar','https://wa.me/?text='+urllib.parse.quote(str(r['Cotação']),safe=''))
     st.download_button('Exportar histórico filtrado',df.drop(columns=['ID']).to_csv(index=False).encode('utf-8-sig'),'historico.csv','text/csv')
     if df.empty: return
     labels={r['ID']:f"{r['Data/hora']} | {r['Funcionário']} | {r['Destino']} | {r['Peças']} peças" for _,r in df.iterrows()}
-    chosen=st.selectbox('Abrir cotação anterior',list(labels),format_func=labels.get)
+    chosen=st.selectbox('Abrir cotação anterior',list(labels),index=list(labels).index(st.session_state['history_selected393']) if st.session_state.get('history_selected393') in labels else 0,format_func=labels.get,key='history_picker393')
     message=df.loc[df['ID']==chosen,'Cotação'].iloc[0]
     message=st.text_area('Cotação completa',value=message,height=260,key='history_message_'+str(chosen))
     st_copy_to_clipboard(message)

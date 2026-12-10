@@ -104,7 +104,7 @@ def parse_text(text,codes=()):
     if m: d['nf']=m.group(1)
     return d
 
-GROUPS={'Preparando':['Aguardando postagem'],'Enviado':['Postado'],'Em trânsito':['Em trânsito'],'Entregue':['Entregue'],'Com problema':['Atrasado','Com ocorrência','Extraviado']}
+GROUPS={'Preparando':['Aguardando postagem'],'Em trânsito':['Postado','Em trânsito'],'Entregue':['Entregue'],'Com problema':['Atrasado','Com ocorrência','Extraviado']}
 def group(status):
     return next((g for g,values in GROUPS.items() if status in values),'Com problema')
 
@@ -212,7 +212,7 @@ def page(profile):
     .ulog-step {min-width:0;overflow-wrap:anywhere;}
     </style>""",unsafe_allow_html=True)
     st.markdown('### Central de entregas')
-    st.caption('UNICAM LOG • V3.9.2 • Gestão logística')
+    st.caption('UNICAM LOG • V3.9.3 • Gestão logística')
     vendedores={}
     lista_ok=True
     if profile['cargo'] in ('administrador','logistica'):
@@ -228,9 +228,14 @@ def page(profile):
             st.markdown('**'+escape(item.get('cliente') or 'Cliente não informado')+'**')
             message(item,'recent'+item['codigo'],auto=True)
         if st.button('Fechar acompanhamento',key='close_recent'):
-            st.session_state.pop('ulog_recent_'+str(profile['id']),None); st.rerun()
-    hist,tab=st.tabs(['Monitoramento','＋ Novo envio'])
-    with tab:
+            st.session_state.pop('ulog_recent_'+str(profile['id']),None); st.session_state['delivery_view_'+str(profile['id'])]='Monitoramento'; st.rerun()
+    navkey='delivery_view_'+str(profile['id'])
+    if navkey not in st.session_state: st.session_state[navkey]='Monitoramento'
+    with st.container(key='delivery_nav'):
+        a,b=st.columns(2)
+        for col,label in zip((a,b),('Monitoramento','＋ Novo envio')):
+            col.button(label,key='delivery_'+label,use_container_width=True,type='primary' if st.session_state[navkey]==label else 'secondary',on_click=lambda value=label: st.session_state.update({navkey:value,'ulog_recent_'+str(profile['id']):[]}))
+    if st.session_state[navkey]=='＋ Novo envio' and not recent:
         try: existing=existing_pairs(); lookup_ok=True
         except Exception: existing=set(); lookup_ok=False; st.error('Não foi possível conferir registros existentes. Salvamento bloqueado temporariamente.')
         st.subheader('Cadastrar envios')
@@ -327,7 +332,7 @@ def page(profile):
                 if recent_rows: st.session_state['ulog_recent_'+str(profile['id'])]=recent_rows
                 st.session_state['rastreio_batch_result']=f'{count} de {len(pending)} registros confirmados. Confira o histórico.'
                 st.rerun()
-    with hist:
+    if st.session_state[navkey]=='Monitoramento' and not recent:
         try: rows=client().table('rastreamentos').select('*').order('criado_em',desc=True).limit(500).execute().data
         except Exception: st.error('Histórico indisponível. Verifique a instalação SQL.'); return
         owner=str(profile['id'])
@@ -375,15 +380,17 @@ def page(profile):
             return 'Não identificado'
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
-        colors=['#334155','#64748b','#2563eb','#a45113','#15803d','#b91c1c']
+        colors=['#334155','#64748b','#a45113','#15803d','#b91c1c']
         labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
         labels['Todos']=f'Todos ({len(rows)})'
-        cards=[]
-        for g,color in zip(options,colors):
-            n=len(rows) if g=='Todos' else sum(group(r['status'])==g for r in rows)
-            cards.append(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>')
-        st.markdown('<div class="ulog-kpi-grid">'+''.join(cards)+'</div>',unsafe_allow_html=True)
-        selected=st.selectbox('Situação do envio',options,format_func=lambda g:labels[g],key='hist_group37')
+        filterkey='delivery_filter_'+owner
+        if st.session_state.get(filterkey) not in options: st.session_state[filterkey]='Todos'
+        with st.container(key='delivery_kpis'):
+            for start in range(0,len(options),2):
+                cols=st.columns(2)
+                for col,g in zip(cols,options[start:start+2]):
+                    col.button(labels[g],key='filter_'+g,use_container_width=True,type='primary' if st.session_state[filterkey]==g else 'secondary',on_click=lambda value=g: st.session_state.update({filterkey:value}))
+        selected=st.session_state[filterkey]
         st.caption('Até 500 registros recentes • Correios: consulta oficial; demais: situação manual')
         q=st.text_input('Buscar cliente, código ou destino',placeholder='Digite para buscar',label_visibility='collapsed').casefold()
         with st.expander('Filtros'):
@@ -401,12 +408,9 @@ def page(profile):
         for r in rows[(pg-1)*page_size:pg*page_size]:
             rid=str(r['id']); g=group(r['status']); color=colors[options.index(g)]
             with st.container(border=True):
-                left,right=st.columns([3,1])
-                with left:
-                    st.markdown(f'<div class="ulog-shipment"><strong>{escape(r["cliente"] or "Cliente não informado")}</strong><br><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>Vendedor: {escape(seller(r))} · Cadastro: {escape(creator(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
-                with right: st.markdown(f'<span class="ulog-pill" style="color:{color}">{g}</span>',unsafe_allow_html=True)
+                st.markdown(f'<div class="ulog-shipment"><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px"><strong style="min-width:0;overflow-wrap:anywhere">{escape(r["cliente"] or "Cliente não informado")}</strong><span class="ulog-pill" style="color:{color};flex-shrink:0">{g}</span></div><small>{escape(r["transportadora"])} · {escape(r["codigo"])} · {escape(r["destino"] or "Destino não informado")}</small><br><small>Vendedor: {escape(seller(r))} · Cadastro: {escape(creator(r))} · {date(r).strftime("%d/%m/%Y %H:%M")}</small></div>',unsafe_allow_html=True)
                 if g!='Com problema':
-                    steps=list(GROUPS)[:4]; pos=steps.index(g)
+                    steps=list(GROUPS)[:3]; pos=steps.index(g)
                     html=''.join(f'<div class="ulog-step {"done" if i<pos else "current" if i==pos else ""}"><span class="ulog-dot">{"✓" if i<pos else i+1}</span>{step}</div>' for i,step in enumerate(steps))
                     st.markdown('<div class="ulog-track">'+html+'</div>',unsafe_allow_html=True)
                 else: st.warning('Envio com ocorrência. Consulte a transportadora.')
