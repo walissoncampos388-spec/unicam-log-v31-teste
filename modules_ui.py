@@ -10,6 +10,8 @@ from urllib.parse import quote
 from st_copy_to_clipboard import st_copy_to_clipboard
 from logistics import parse_pdf, WEIGHTS, split_rows, label_pdf, brl, separation_pdf, label_source, xml_source
 
+from label_design import label_pdf
+
 def tools_page(page):
     if page=='pedido':
         st.header('Importar e unificar pedidos')
@@ -74,7 +76,7 @@ def tools_page(page):
         nf_request(dest,grouped,n,float(edit['Valor envio'].sum()),hashlib.sha256('|'.join(sorted(seen)).encode()).hexdigest()[:12])
         mapping={'Calças':'calc_un','Bermudas':'berm_un','Shorts':'shor_un','Camisas':'cam_un','Saias':'saia_un','Croppeds':'crop_un','Camisetas':'gola_un','T-shirts':'tsh_un','Polos':'polo_un','Vestidos':'vest_un','Conjuntos':'conj_un','Bonés':'bone_un','Sacolas':'sacola_un','Regatas':'regata_un','Bodys':'body_un','Outros':'outros_un','Blusas':'outros_un'}
         if st.button('Usar seleção nas etiquetas'):
-            st.session_state['label_dest']=dest; st.session_state['label_n']=n; st.session_state['tela_ativa']='etiqueta'; st.rerun()
+            st.session_state['label_mode394']='Pedido já importado'; st.session_state['label_dest']=dest; st.session_state['label_n']=n; st.session_state['tela_ativa']='etiqueta'; st.rerun()
         if st.button('Usar seleção na cotação',type='primary'):
             for key in set(mapping.values()): st.session_state[key]=sum(grouped.get(cat,0) for cat,k in mapping.items() if k==key)
             st.session_state['nf_manual_txt']=f"{edit['Valor envio'].sum():.2f}"; st.session_state['cep_input_fiel']=cep; st.session_state['tela_ativa']='cotacao'; st.session_state['frete_calculado_ok']=False; st.rerun()
@@ -82,7 +84,13 @@ def tools_page(page):
         st.header('Peso, medidas e divisão de volumes'); cols=st.columns(3); quantities={k:cols[i%3].number_input(k,0,100000,0,key='emb_'+k) for i,k in enumerate(WEIGHTS)}; n=st.number_input('Volumes',1,100,1); show_volumes(quantities,n)
     elif page=='etiqueta':
         st.header('Etiquetas 10 × 15 cm')
-        mode=st.radio('Origem dos dados',['Pedido já importado','PDF do pedido','PDF da NF (DANFE)','XML da NF-e','Manual'],horizontal=True)
+        choices=['PDF do pedido','PDF da NF (DANFE)','XML da NF-e','Manual']
+        if 'label_mode394' not in st.session_state: st.session_state['label_mode394']='Manual'
+        with st.container(key='label_sources394'):
+            for start in (0,2):
+                for col,choice in zip(st.columns(2),choices[start:start+2]):
+                    col.button(choice,key='label_source394_'+choice,use_container_width=True,type='primary' if st.session_state['label_mode394']==choice else 'secondary',on_click=lambda v=choice: st.session_state.update({'label_mode394':v}))
+        mode=st.session_state['label_mode394']
         d={}; default_n=1; source=mode
         if mode=='Pedido já importado':
             d=st.session_state.get('label_dest',{}); default_n=st.session_state.get('label_n',1); source+=str(d.get('order',''))
@@ -104,6 +112,8 @@ def tools_page(page):
         doc=st.text_input('CPF/CNPJ',value=d.get('doc',''),key=key+'doc')
         phone=st.text_input('Telefone',value=d.get('phone',''),key=key+'phone')
         carrier=st.text_input('Transportadora',value=d.get('carrier',''),key=key+'carrier')
+        carrier2=st.text_input('Segunda transportadora (opcional)',key=key+'carrier2')
+        carrier=';'.join(filter(None,[carrier,carrier2]))
         nf=st.text_input('Número da NF (opcional)',value=d.get('nf',''),key=key+'nf')
         n=st.number_input('Volumes',1,100,default_n,key=key+'n')
         if name and address and st.checkbox('Conferi os dados do destinatário e os volumes',key=key+'confirm'):

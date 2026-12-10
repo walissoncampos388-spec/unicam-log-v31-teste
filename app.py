@@ -546,7 +546,15 @@ from modules_ui import tools_page, scale_html
 from logistics import brl
 from datetime import datetime
 from zoneinfo import ZoneInfo
-st.markdown(f"""<div class='ulog-brand' style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div class='ulog-brand-title' style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.9.3</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
+st.markdown("""<style>@media(max-width:768px){
+[class*="st-key-history_actions394_"] [data-testid="stHorizontalBlock"], .st-key-label_sources394 [data-testid="stHorizontalBlock"] {flex-wrap:nowrap!important;gap:8px!important;}
+[class*="st-key-history_actions394_"] [data-testid="stColumn"], .st-key-label_sources394 [data-testid="stColumn"] {flex:1 1 0!important;width:0!important;min-width:0!important;}
+.st-key-delivery_kpis button {min-height:40px!important;padding:4px!important;}
+.st-key-delivery_kpis button p {font-size:13px!important;}
+.st-key-delivery_kpis [data-testid="stVerticalBlock"] {gap:5px!important;}
+.st-key-delivery_nav button {min-height:44px!important;}
+}</style>""",unsafe_allow_html=True)
+st.markdown(f"""<div class='ulog-brand' style='display:flex;align-items:center;gap:20px;background:#10234b;padding:18px 24px;border-radius:16px;color:white'><img src='data:image/png;base64,{img_base64}' style='width:100px;max-width:25%'><div><div class='ulog-brand-title' style='font-size:28px;font-weight:800'>UNICAM LOG <span style='font-size:12px;color:#93c5fd'>V3.9.4</span></div><div style='color:#c4d8f3'>Central de Inteligência Logística</div><small>AQUI SOMOS VOCÊ!</small></div></div>""",unsafe_allow_html=True)
 if not rastreio_param:
     from database import require_login
     profile, allowed = require_login()
@@ -559,7 +567,7 @@ if not rastreio_param:
             if key not in allowed: continue
             if st.button(label,key='nav_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                 st.session_state.tela_ativa=key; st.rerun()
-        st.caption('Ambiente de teste • V3.9.3')
+        st.caption('Ambiente de teste • V3.9.4')
     if st.session_state.tela_ativa=='inicio':
         st.markdown(f'<div class="ulog-greeting">Olá, {html.escape(str(profile.get("nome", ""))) }!</div><div class="ulog-sub">Visão geral das suas operações</div>',unsafe_allow_html=True)
         if 'rastreio' in allowed:
@@ -1130,3 +1138,4 @@ if not rastreio_param:
                 with col:
                     if st.button(label,key='bottom_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
                         st.session_state.tela_ativa=key; st.rerun()
+

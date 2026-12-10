@@ -133,7 +133,7 @@ def history_page(profile):
     import pandas as pd
     import urllib.parse
     from st_copy_to_clipboard import st_copy_to_clipboard
-    st.header('Histórico permanente')
+    st.header('Histórico de cotações')
     try:
         rows = client().table('historico').select('operacao_id,usuario_id,criado_em,tipo,destino,pecas,volumes,peso_kg,dados').order('criado_em',desc=True).limit(500).execute().data
     except Exception:
@@ -170,14 +170,18 @@ def history_page(profile):
         for _,r in df.iloc[(page-1)*page_size:page*page_size].iterrows():
             with st.container(border=True):
                 st.write(str(r['Destino'])); st.caption(f"{r['Data/hora']} • {r['Funcionário']} • {r['Peças']} peças • {r['Peso kg']} kg")
-                a,b=st.columns(2)
-                a.button('✎ Editar texto',key='hist_edit_'+str(r['ID']),on_click=lambda rid=r['ID']: st.session_state.update({'history_selected393':rid,'history_picker393':rid}))
-                b.link_button('Compartilhar','https://wa.me/?text='+urllib.parse.quote(str(r['Cotação']),safe=''))
+                with st.container(key='history_actions394_'+str(r['ID'])):
+                    a,b=st.columns(2)
+                    a.button('✎ Editar texto',key='hist_edit_'+str(r['ID']),on_click=lambda rid=r['ID']: st.session_state.update({'history_selected393':rid,'history_picker393':rid,'history_scroll394':True}),use_container_width=True)
+                    b.link_button('Compartilhar','https://wa.me/?text='+urllib.parse.quote(str(r['Cotação']),safe=''),use_container_width=True)
     st.download_button('Exportar histórico filtrado',df.drop(columns=['ID']).to_csv(index=False).encode('utf-8-sig'),'historico.csv','text/csv')
     if df.empty: return
     labels={r['ID']:f"{r['Data/hora']} | {r['Funcionário']} | {r['Destino']} | {r['Peças']} peças" for _,r in df.iterrows()}
     chosen=st.selectbox('Abrir cotação anterior',list(labels),index=list(labels).index(st.session_state['history_selected393']) if st.session_state.get('history_selected393') in labels else 0,format_func=labels.get,key='history_picker393')
     message=df.loc[df['ID']==chosen,'Cotação'].iloc[0]
+    st.markdown('<div id="history-editor394"></div>',unsafe_allow_html=True)
+    if st.session_state.pop('history_scroll394',False):
+        components.html("<script>try { const d=window.parent.document; const e=d.getElementById('history-editor394'); if(e) e.scrollIntoView({block:'center',behavior:'smooth'}); } catch(e) {} </script>",height=0)
     message=st.text_area('Cotação completa',value=message,height=260,key='history_message_'+str(chosen))
     st_copy_to_clipboard(message)
     st.link_button('Enviar pelo WhatsApp','https://api.whatsapp.com/send?text='+urllib.parse.quote(message))

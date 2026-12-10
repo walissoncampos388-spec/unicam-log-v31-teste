@@ -212,7 +212,7 @@ def page(profile):
     .ulog-step {min-width:0;overflow-wrap:anywhere;}
     </style>""",unsafe_allow_html=True)
     st.markdown('### Central de entregas')
-    st.caption('UNICAM LOG • V3.9.3 • Gestão logística')
+    st.caption('UNICAM LOG • V3.9.4 • Gestão logística')
     vendedores={}
     lista_ok=True
     if profile['cargo'] in ('administrador','logistica'):
