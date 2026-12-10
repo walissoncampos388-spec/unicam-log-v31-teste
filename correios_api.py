@@ -21,9 +21,13 @@ def _request(method, path, **kwargs):
         time.sleep(max(0, .4-(time.monotonic()-state['last'])))
         state['last'] = time.monotonic()
         try:
-            response = requests.request(method, BASE+path, timeout=15, allow_redirects=False, **kwargs)
+            response = requests.request(method, BASE+path, timeout=(4,8), allow_redirects=False, **kwargs)
+        except requests.Timeout:
+            raise CorreiosError('Correios: tempo limite de conexão excedido.') from None
+        except requests.exceptions.SSLError:
+            raise CorreiosError('Correios: falha TLS.') from None
         except requests.RequestException:
-            raise CorreiosError('Comunicação indisponível.') from None
+            raise CorreiosError('Correios: falha de conexão com a API.') from None
     return response
 
 def _token(force=False):
@@ -96,7 +100,7 @@ def cotar_correios(cep,peso,comp,larg,alt,valor,num_volumes=1):
             prices={}; insurance_total=Decimal(0)
             for amount in set(amounts):
                 params={**common,'psObjeto':str(grams),'tpObjeto':'2','comprimento':dims[0],'largura':dims[1],'altura':dims[2]}
-                if amount>=Decimal('25.63'): params.update(coServAdicional=insurance,vlDeclarado=f'{amount:.2f}')
+                if amount>=Decimal('25.63'): params.update(coServAdicional=[insurance],vlDeclarado=f'{amount:.2f}')
                 data=_get('/preco/v1/nacional/'+code,params)
                 if data.get('coProduto')!=code: raise CorreiosError('Serviço divergente.')
                 if amount>=Decimal('25.63') and not any(x.get('coServAdicional')==insurance for x in data.get('servicoAdicional',[])): raise CorreiosError('Valor declarado não confirmado pela API.')

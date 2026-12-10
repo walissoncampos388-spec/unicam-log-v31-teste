@@ -385,6 +385,22 @@ st.markdown(
 
 st.markdown('<style>\n:root {color-scheme:light;}\n[data-testid="stApp"],[data-testid="stAppViewContainer"],[data-testid="stHeader"] {background:#f5f7fa!important;color:#17233e;}\n[data-testid="stSidebar"] {background:#fff!important;}\n[data-testid="stCaptionContainer"] p {color:#52647a!important;}\n[data-testid="stVerticalBlockBorderWrapper"] {border-color:#dce4ee!important;border-radius:14px;background:white;}\n[data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"] > div {background:#fff!important;border-color:#cbd5e1!important;}\ninput,textarea {color:#17233e!important;-webkit-text-fill-color:#17233e!important;}\ninput::placeholder,textarea::placeholder {color:#64748b!important;-webkit-text-fill-color:#64748b!important;}\n[data-baseweb="select"] {color:#17233e!important;}\n[data-testid="stButton"] button,[data-testid="stDownloadButton"] button {border-radius:11px!important;}\n[data-testid="stMetric"] {background:#fff;border:1px solid #dce4ee;border-radius:12px;padding:12px;}\n.ulog-brand {background:#10234b!important;color:white!important;}\n.ulog-home-kpis {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px;}\n.ulog-home-kpis div {background:#fff;border:1px solid #dce4ee;border-radius:12px;padding:12px;}\n.ulog-home-kpis strong {display:block;font-size:25px;line-height:1.2;} .ulog-home-kpis small {color:#52647a;font-size:12px;}\n.ulog-greeting {font-size:24px;font-weight:800;margin:8px 0 2px;} .ulog-sub {color:#52647a;font-size:13px;}\n[class*="st-key-home_grid"] [data-testid="stButton"] button {min-height:88px;white-space:pre-line!important;text-align:center;padding:10px!important;background:#fff!important;color:#10234b!important;border:1px solid #dce4ee!important;}\n[class*="st-key-home_grid"] [data-testid="stButton"] button p {white-space:pre-line!important;font-size:14px;line-height:1.4;}\n[class*="st-key-bottom_nav"] {background:#fff;padding:10px;border:1px solid #dce4ee;border-radius:12px;}\n[class*="st-key-bottom_nav"] button {min-height:44px;padding:4px!important;white-space:normal;}\n@media(max-width:640px){\n.block-container {padding:3.5rem .85rem 4rem!important;}\n[class*="st-key-home_grid"] [data-testid="stHorizontalBlock"], [class*="st-key-product_grid"] [data-testid="stHorizontalBlock"], [class*="st-key-bottom_nav"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap!important;gap:8px!important;}\n[class*="st-key-home_grid"] [data-testid="stColumn"], [class*="st-key-product_grid"] [data-testid="stColumn"], [class*="st-key-bottom_nav"] [data-testid="stColumn"] {flex:1 1 0!important;width:0!important;min-width:0!important;}\n[class*="st-key-product_grid"] [data-testid="stWidgetLabel"] p {font-size:12px!important;}\n[class*="st-key-product_grid"] [data-testid="stNumberInput"] button {width:30px!important;min-width:30px!important;}\n[class*="st-key-bottom_nav"] button p {font-size:11px!important;}\n.ulog-home-kpis div {padding:9px 7px;} .ulog-home-kpis small {font-size:11px;}\n[data-testid="stDataFrame"] {max-width:100%;}\n}\n</style>', unsafe_allow_html=True)
 
+st.session_state['_table_seq']=0
+st.markdown("""<style>
+.ulog-mobile-table {display:none;}
+[class*="st-key-bottom_nav"] {display:none;}
+@media(max-width:640px){
+[class*="st-key-desktop_table_"] {display:none!important;}
+.ulog-mobile-table {display:grid;gap:10px;}
+.ulog-mobile-table article {background:white;border:1px solid #dce4ee;border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.ulog-mobile-table small,.ulog-mobile-table strong {display:block;overflow-wrap:anywhere;}
+.ulog-mobile-table small {color:#52647a;font-size:11px;} .ulog-mobile-table strong {font-size:14px;color:#17233e;}
+[class*="st-key-bottom_nav"] {display:block!important;position:fixed!important;bottom:0;left:0;right:0;width:100%!important;z-index:999;padding:8px 8px calc(8px + env(safe-area-inset-bottom))!important;border-radius:0!important;box-shadow:0 -3px 12px #10234b15;}
+.block-container {padding-bottom:9rem!important;}
+.ulog-kpi-grid {gap:12px!important;} .ulog-kpi {margin:0!important;}
+}
+</style>""",unsafe_allow_html=True)
+
 @st.cache_data(ttl=3600)
 def carregar_e_limpar_dados():
     try:

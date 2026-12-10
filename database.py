@@ -1,6 +1,7 @@
 import uuid
 import time
 import streamlit as st
+from responsive_ui import responsive_table
 from supabase import create_client
 
 ROLES = {'administrador': {'inicio','cotacao','rastreio','pedido','embalagem','etiqueta','historico'}, 'vendedor': {'inicio','cotacao','rastreio','pedido','historico'}, 'logistica': {'inicio','cotacao','rastreio','pedido','embalagem','etiqueta','historico'}, 'financeiro': {'inicio','historico'}}
@@ -160,7 +161,7 @@ def history_page(profile):
     a,b,c,d=st.columns(4)
     a.metric('Registros',len(df)); b.metric('Funcionários',df['Funcionário'].nunique()); c.metric('Peças',int(df['Peças'].sum())); d.metric('Peso kg',f"{df['Peso kg'].sum():.2f}".replace('.',','))
     df['Data/hora']=df['Data/hora'].dt.strftime('%d/%m/%Y %H:%M:%S')
-    st.dataframe(df.drop(columns=['ID','Cotação']),hide_index=True,use_container_width=True)
+    responsive_table(df.drop(columns=['ID','Cotação']),hide_index=True,use_container_width=True)
     st.download_button('Exportar histórico filtrado',df.drop(columns=['ID']).to_csv(index=False).encode('utf-8-sig'),'historico.csv','text/csv')
     if df.empty: return
     labels={r['ID']:f"{r['Data/hora']} | {r['Funcionário']} | {r['Destino']} | {r['Peças']} peças" for _,r in df.iterrows()}

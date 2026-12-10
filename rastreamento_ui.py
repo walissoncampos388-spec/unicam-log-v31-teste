@@ -136,7 +136,12 @@ def obter_oficial(codes, force=False):
     now=time.monotonic()
     missing=[c for c in dict.fromkeys(codes) if force or c not in cache or now-cache[c][0]>120]
     if missing:
-        fresh=consultar_lote(missing)
+        if not force and now<st.session_state.get('ulog_retry_after',0): raise CorreiosError('Consulta temporariamente indisponível; tente atualizar.')
+        try:
+            fresh=consultar_lote(missing)
+        except CorreiosError:
+            st.session_state['ulog_retry_after']=now+45
+            raise
         for c in missing: cache[c]=(now,fresh.get(c))
     return {c:cache[c][1] for c in codes if c in cache and cache[c][1]}, bool(missing)
 
@@ -216,6 +221,14 @@ def page(profile):
         except Exception:
             lista_ok=False
             st.warning('Lista de vendedores indisponível. Novos cadastros bloqueados.')
+    recent=st.session_state.get('ulog_recent_'+str(profile['id']),[])
+    if recent:
+        st.subheader('Envio selecionado')
+        for item in recent:
+            st.markdown('**'+escape(item.get('cliente') or 'Cliente não informado')+'**')
+            message(item,'recent'+item['codigo'],auto=True)
+        if st.button('Fechar acompanhamento',key='close_recent'):
+            st.session_state.pop('ulog_recent_'+str(profile['id']),None); st.rerun()
     hist,tab=st.tabs(['Monitoramento','＋ Novo envio'])
     with tab:
         try: existing=existing_pairs(); lookup_ok=True
@@ -287,13 +300,19 @@ def page(profile):
                 duplicate=repeated or registered
                 if valid: seen.add(pair)
                 if repeated: counts['Repetidos']+=1; st.info('Repetido neste lote.')
-                elif registered: counts['Já cadastrados']+=1; st.info('Já cadastrado. Abra o histórico para complementar os dados.')
+                elif registered:
+                    counts['Já cadastrados']+=1; st.info('Já cadastrado.')
+                    if st.button('Abrir envio cadastrado',key='existing'+key):
+                        found=client().table('rastreamentos').select('*').eq('transportadora',pair[0]).eq('codigo',pair[1]).limit(1).execute().data
+                        if found: st.session_state['ulog_recent_'+str(profile['id'])]=found; st.rerun()
+                        else: st.warning('Envio não disponível para seu perfil.')
                 elif not valid or not lookup_ok:
                     counts['Pendentes']+=1
                     if row['codigo'] or mode!='Manual': st.warning('Revise os campos obrigatórios ou aguarde a consulta.')
                 else: counts['Novos']+=1; pending.append((pair,row))
                 if st.button('Salvar rastreamento',key='save'+key,disabled=not valid or duplicate or not lookup_ok):
-                    if save_row(row): saved[pair]=True; st.rerun()
+                    if save_row(row):
+                        saved[pair]=True; st.session_state['ulog_recent_'+str(profile['id'])]=[row]; st.rerun()
                 if valid:
                     with st.expander('Compartilhar / consultar'): message(row,prefix)
         if mode!='Manual' and entries:
@@ -302,9 +321,10 @@ def page(profile):
                 cols=st.columns(4)
                 for col,(label,n) in zip(cols,counts.items()): col.metric(label,n)
             if st.button(f'Salvar todos os válidos ({len(pending)})',key='batch366',disabled=not pending,type='primary'):
-                count=0
+                count=0; recent_rows=[]
                 for pair,row in pending:
-                    if save_row(row): saved[pair]=True; count+=1
+                    if save_row(row): saved[pair]=True; count+=1; recent_rows.append(row)
+                if recent_rows: st.session_state['ulog_recent_'+str(profile['id'])]=recent_rows
                 st.session_state['rastreio_batch_result']=f'{count} de {len(pending)} registros confirmados. Confira o histórico.'
                 st.rerun()
     with hist:
@@ -319,7 +339,7 @@ def page(profile):
         correios=[r for r in rows if r['transportadora']=='Correios' and r['status']!='Entregue']
         try:
             with st.spinner('Consultando Correios...'):
-                official,_=obter_oficial([r['codigo'] for r in correios],force)
+                official,_=obter_oficial([r['codigo'] for r in correios],True) if force else ({},False)
             if force:
                 st.info(f'Consulta concluída: {len(official)} de {len(correios)} envios com retorno oficial.')
             for r in correios:

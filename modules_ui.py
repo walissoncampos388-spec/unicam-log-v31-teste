@@ -1,4 +1,5 @@
 import streamlit as st
+from responsive_ui import responsive_table
 import pandas as pd
 import hashlib
 import re
@@ -58,7 +59,7 @@ def tools_page(page):
         a,b,c=st.columns(3); a.metric('Pedidos',len(orders)); b.metric('Unidades',int(df['Quantidade'].sum())); c.metric('Valor dos itens',brl(actual))
         df['Enviar']=df['Quantidade']; edit=st.data_editor(df,disabled=list(df.columns[:-1]),column_config={'Enviar':st.column_config.NumberColumn(min_value=0,step=1,required=True)},hide_index=True,use_container_width=True)
         if edit['Enviar'].isna().any() or (edit['Enviar']<0).any() or (edit['Enviar']>edit['Quantidade']).any() or (edit['Enviar']%1!=0).any(): st.error('Quantidade a enviar deve ser inteira e não exceder o pedido.'); return
-        edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); st.dataframe(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
+        edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); responsive_table(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
         st.metric('Valor guardado',brl((edit['Guardar']*edit['Unitário']).sum())); st.download_button('Baixar separação PDF',separation_pdf(edit),'separacao.pdf','application/pdf'); st.download_button('Baixar separação CSV',edit.to_csv(index=False).encode('utf-8-sig'),'separacao.csv','text/csv'); n=st.number_input('Volumes',1,100,1,key='pdf_vol'); show_volumes(grouped,n)
         nf_request(dest,grouped,n,float(edit['Valor envio'].sum()),hashlib.sha256('|'.join(sorted(seen)).encode()).hexdigest()[:12])
         mapping={'Calças':'calc_un','Bermudas':'berm_un','Shorts':'shor_un','Camisas':'cam_un','Saias':'saia_un','Croppeds':'crop_un','Camisetas':'gola_un','T-shirts':'tsh_un','Polos':'polo_un','Vestidos':'vest_un','Conjuntos':'conj_un','Bonés':'bone_un','Sacolas':'sacola_un','Regatas':'regata_un','Bodys':'body_un','Outros':'outros_un','Blusas':'outros_un'}
@@ -101,14 +102,14 @@ def tools_page(page):
     elif page=='historico':
         st.header('Histórico desta sessão'); st.caption('Não é armazenamento permanente; exporte antes de fechar a sessão.'); records=st.session_state.get('historico',[])
         if records:
-            df=pd.DataFrame(records).drop_duplicates(); st.metric('Cotações distintas',len(df)); st.dataframe(df,hide_index=True,use_container_width=True); st.download_button('Exportar histórico',df.to_csv(index=False).encode('utf-8-sig'),'historico.csv')
+            df=pd.DataFrame(records).drop_duplicates(); st.metric('Cotações distintas',len(df)); responsive_table(df,hide_index=True,use_container_width=True); st.download_button('Exportar histórico',df.to_csv(index=False).encode('utf-8-sig'),'historico.csv')
         else: st.info('Nenhuma cotação registrada nesta sessão.')
 
 def show_volumes(grouped,n):
     parts=split_rows(grouped,n); rows=[]; lines=[]
     for i,p in enumerate(parts,1):
         count=sum(p.values()); weight=sum(WEIGHTS[k]*q for k,q in p.items())+(.4 if count else 0); dims='40 × 30 × 20' if count<=15 else '50 × 40 × 30' if count<=30 else '60 × 45 × 35' if count<=60 else '80 × 50 × 40' if count<=120 else '100 × 60 × 50'; rows.append({'Volume':i,'Unidades':count,'Peso estimado kg':round(weight,2),'Medidas estimadas cm':dims}); lines.append(f'VOLUME {i}\n'+'\n'.join(f'{q} {k}' for k,q in p.items() if q)+f'\nPeso estimado: {weight:.2f} kg\nMedidas estimadas: {dims} cm')
-    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    responsive_table(pd.DataFrame(rows),hide_index=True,use_container_width=True)
     if any(r['Unidades'] for r in rows):
         st.html(scale_html([tuple(map(int,r['Medidas estimadas cm'].split(' × '))) for r in rows if r['Unidades']]))
         if len(rows)>12: st.caption('Visualização limitada aos primeiros 12 volumes.')
