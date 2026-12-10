@@ -189,9 +189,9 @@ def save_row(row):
 
 def page(profile):
     st.markdown("""<style>
-    .ulog-kpi {margin-bottom:8px;border:1px solid #344363;border-radius:10px;padding:8px 10px;background:#1c2c50;border-top:3px solid var(--accent);}
+    .ulog-kpi-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 16px;} .ulog-kpi {min-width:0;border:1px solid #dce4ee;border-radius:12px;padding:12px;background:#fff;border-top:3px solid var(--accent);} @media(max-width:640px){.ulog-kpi-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
     .ulog-kpi small {font-size:12px;font-weight:600;} .ulog-kpi strong {display:block;font-size:24px;line-height:1.2;color:var(--accent);}
-    .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:3px 9px;font-size:12px;font-weight:700;background:#e8eef7;color:#17233e;}
+    .ulog-shipment small {color:#52647a;line-height:1.55;} .ulog-shipment strong {font-size:16px;} .ulog-pill {display:inline-block;border-radius:20px;padding:3px 9px;font-size:12px;font-weight:700;background:#e8eef7;color:#17233e;}
     .ulog-track {display:flex;align-items:flex-start;margin:12px 0 4px;gap:0;}
     .ulog-step {flex:1;text-align:center;font-size:11px;position:relative;}
     .ulog-step:not(:last-child):after {content:'';position:absolute;top:10px;left:50%;width:100%;height:2px;background:#cbd5e1;z-index:0;}
@@ -355,14 +355,15 @@ def page(profile):
             return 'Não identificado'
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
-        colors=['#e2e8f0','#a8bddc','#60a5fa','#fbbf24','#4ade80','#f87171']
+        colors=['#334155','#64748b','#2563eb','#a45113','#15803d','#b91c1c']
         labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
         labels['Todos']=f'Todos ({len(rows)})'
-        for col,g,color in zip(st.columns(6),options,colors):
+        cards=[]
+        for g,color in zip(options,colors):
             n=len(rows) if g=='Todos' else sum(group(r['status'])==g for r in rows)
-            with col:
-                st.markdown(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>',unsafe_allow_html=True)
-        selected=st.radio('Situação',options,format_func=lambda g:labels[g],horizontal=True,key='hist_group37',label_visibility='collapsed')
+            cards.append(f'<div class="ulog-kpi" style="--accent:{color}"><small>{g}</small><strong>{n}</strong></div>')
+        st.markdown('<div class="ulog-kpi-grid">'+''.join(cards)+'</div>',unsafe_allow_html=True)
+        selected=st.selectbox('Situação do envio',options,format_func=lambda g:labels[g],key='hist_group37')
         st.caption('Até 500 registros recentes • Correios: consulta oficial; demais: situação manual')
         q=st.text_input('Buscar cliente, código ou destino',placeholder='Digite para buscar',label_visibility='collapsed').casefold()
         with st.expander('Filtros'):
