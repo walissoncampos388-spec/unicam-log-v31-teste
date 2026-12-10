@@ -100,11 +100,11 @@ def cotar_correios(cep,peso,comp,larg,alt,valor,num_volumes=1):
             prices={}; insurance_total=Decimal(0)
             for amount in set(amounts):
                 params={**common,'psObjeto':str(grams),'tpObjeto':'2','comprimento':dims[0],'largura':dims[1],'altura':dims[2]}
-                if amount>=Decimal('25.63'): params.update(coServAdicional=[insurance],vlDeclarado=f'{amount:.2f}')
+                if amount>=Decimal('25.63'): params.update(servicosAdicionais=[insurance],vlDeclarado=f'{amount:.2f}')
                 try:
                     data=_get('/preco/v1/nacional/'+code,params)
                 except CorreiosError as exc:
-                    if 'ERP-052' not in str(exc) or 'coServAdicional' not in params: raise
+                    if 'ERP-052' not in str(exc) or 'servicosAdicionais' not in params: raise
                     raise CorreiosError('ERP-052: Correios não aceitou o serviço adicional de valor declarado. Confirme a habilitação no cartão de postagem.') from None
                 if data.get('coProduto')!=code: raise CorreiosError('Serviço divergente.')
                 if amount>=Decimal('25.63') and not any(x.get('coServAdicional')==insurance for x in data.get('servicoAdicional',[])): raise CorreiosError('Valor declarado não confirmado pela API.')
