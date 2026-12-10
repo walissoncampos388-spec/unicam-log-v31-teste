@@ -189,9 +189,9 @@ def save_row(row):
 
 def page(profile):
     st.markdown("""<style>
-    .ulog-kpi {border:1px solid #dce5ef;border-radius:10px;padding:8px 10px;background:rgba(127,150,180,.04);border-top:3px solid var(--accent);}
+    .ulog-kpi {margin-bottom:8px;border:1px solid #344363;border-radius:10px;padding:8px 10px;background:#1c2c50;border-top:3px solid var(--accent);}
     .ulog-kpi small {font-size:12px;font-weight:600;} .ulog-kpi strong {display:block;font-size:24px;line-height:1.2;color:var(--accent);}
-    .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:3px 9px;font-size:12px;font-weight:700;background:#e8eef7;}
+    .ulog-shipment small {opacity:.75;} .ulog-pill {display:inline-block;border-radius:20px;padding:3px 9px;font-size:12px;font-weight:700;background:#e8eef7;color:#17233e;}
     .ulog-track {display:flex;align-items:flex-start;margin:12px 0 4px;gap:0;}
     .ulog-step {flex:1;text-align:center;font-size:11px;position:relative;}
     .ulog-step:not(:last-child):after {content:'';position:absolute;top:10px;left:50%;width:100%;height:2px;background:#cbd5e1;z-index:0;}
@@ -355,7 +355,7 @@ def page(profile):
             return 'Não identificado'
         def date(r): return pd.to_datetime(r['criado_em'],utc=True).tz_convert('America/Sao_Paulo')
         options=['Todos']+list(GROUPS)
-        colors=['#475569','#64748b','#2563eb','#b45309','#15803d','#b91c1c']
+        colors=['#e2e8f0','#a8bddc','#60a5fa','#fbbf24','#4ade80','#f87171']
         labels={g:f'{g} ({sum(group(r["status"])==g for r in rows)})' for g in GROUPS}
         labels['Todos']=f'Todos ({len(rows)})'
         for col,g,color in zip(st.columns(6),options,colors):

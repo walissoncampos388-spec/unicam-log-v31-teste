@@ -383,6 +383,8 @@ st.markdown(
 )
 
 
+st.markdown('\n<style>\n:root {--ulog-bg:#101d3d;--ulog-card:#1c2c50;--ulog-line:#344363;--ulog-text:#f1f5ff;--ulog-muted:#a8bddc;}\nhtml,body,[data-testid="stAppViewContainer"], [data-testid="stApp"] {background:#101d3d!important;color:#f1f5ff!important;}\n[data-testid="stHeader"] {background:#101d3d!important;}\n[data-testid="stSidebar"] {background:#162442!important;}\n[data-testid="stAppViewContainer"] h1,[data-testid="stAppViewContainer"] h2,[data-testid="stAppViewContainer"] h3,[data-testid="stWidgetLabel"] p {color:#f1f5ff!important;}\n[data-testid="stCaptionContainer"] p {color:#a8bddc!important;}\n[data-testid="stMarkdownContainer"] p {color:inherit;}\n[data-testid="stVerticalBlockBorderWrapper"] {border-color:#344363!important;}\n[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {background:#1c2c50;border-radius:14px;}\n[data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"] > div {background:#1c2c50!important;border-color:#526482!important;color:#f1f5ff!important;}\ninput,textarea {color:#f1f5ff!important;}\n[data-testid="stButton"] button,[data-testid="stDownloadButton"] button,[data-testid="stFormSubmitButton"] button {background:#24385e!important;color:#f1f5ff!important;border:1px solid #42577d!important;border-radius:12px!important;}\n[data-testid="stButton"] button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"] {background:#2563eb!important;border-color:#2563eb!important;}\n[data-testid="stRadio"] label,[data-testid="stCheckbox"] label,[data-testid="stTabs"] button,[data-testid="stExpander"] summary {color:#f1f5ff!important;}\n[data-testid="stMetric"] {background:#1c2c50!important;border-color:#344363!important;color:#f1f5ff!important;}\n[data-testid="stMetricLabel"],[data-testid="stMetricValue"] {color:#f1f5ff!important;}\n.titulo-etapa {color:#93c5fd!important;} .card-frete,.bloco-etapa {background:#fff;color:#0f172a;}\n.ulog-brand {background:transparent!important;border-bottom:1px solid #344363;border-radius:0!important;padding:8px 0 16px!important;}\n.ulog-home-kpis {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 16px;}\n.ulog-home-kpis div {background:#1c2c50;border:1px solid #344363;border-radius:13px;padding:12px;}\n.ulog-home-kpis strong {display:block;font-size:25px;line-height:1.2;} .ulog-home-kpis small {color:#a8bddc;font-size:12px;}\n.ulog-greeting {font-size:24px;font-weight:800;margin:8px 0 2px;} .ulog-sub {color:#a8bddc;font-size:13px;}\n[class*="st-key-home_grid"] [data-testid="stButton"] button {min-height:106px;white-space:pre-line!important;justify-content:flex-start;text-align:left;padding:14px!important;background:#1c2c50!important;}\n[class*="st-key-home_grid"] [data-testid="stButton"] button p {white-space:pre-line!important;text-align:left;font-size:14px;line-height:1.5;}\n[class*="st-key-bottom_nav"] {background:#162442;padding:8px;border-top:1px solid #344363;}\n[class*="st-key-bottom_nav"] button {min-height:44px;padding:4px!important;white-space:normal;}\n@media(max-width:640px){\n.block-container {padding:3.1rem .8rem 6.2rem!important;}\n[data-testid="stVerticalBlock"] {gap:.65rem!important;}\n[class*="st-key-home_grid"] [data-testid="stHorizontalBlock"], [class*="st-key-product_grid"] [data-testid="stHorizontalBlock"], [class*="st-key-bottom_nav"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap!important;gap:8px!important;}\n[class*="st-key-home_grid"] [data-testid="stColumn"], [class*="st-key-product_grid"] [data-testid="stColumn"], [class*="st-key-bottom_nav"] [data-testid="stColumn"] {flex:1 1 0!important;width:0!important;min-width:0!important;}\n[class*="st-key-product_grid"] [data-testid="stWidgetLabel"] p {font-size:12px!important;}\n[class*="st-key-product_grid"] [data-testid="stNumberInput"] button {width:30px!important;min-width:30px!important;}\n[class*="st-key-bottom_nav"] {position:fixed!important;bottom:0;left:0;right:0;z-index:999;padding:8px 8px max(8px,env(safe-area-inset-bottom));box-shadow:0 -4px 20px #0004;}\n[class*="st-key-bottom_nav"] button p {font-size:11px!important;}\n.ulog-home-kpis {gap:6px;} .ulog-home-kpis div {padding:9px 7px;} .ulog-home-kpis small {font-size:11px;}\n}\n</style>\n', unsafe_allow_html=True)
+
 @st.cache_data(ttl=3600)
 def carregar_e_limpar_dados():
     try:
@@ -540,16 +542,26 @@ if not rastreio_param:
                 st.session_state.tela_ativa=key; st.rerun()
         st.caption('Ambiente de teste • V3.9.2')
     if st.session_state.tela_ativa=='inicio':
-        st.title('Central de operações')
-        st.caption('Escolha uma ferramenta para começar.')
-        cards=[('cotacao','Cotação inteligente','Compare transportadoras e prazos'),('rastreio','Rastreamento','Consulte eventos disponíveis'),('pedido','Importar pedido PDF','Agrupe e separe mercadorias'),('embalagem','Peso e medidas','Organize volumes'),('etiqueta','Etiquetas','Gere PDF 10 × 15 cm'),('historico','Histórico','Consulte cotações salvas')]
-        cards = [card for card in cards if card[0] in allowed]
-        for i in range(0,len(cards),2):
-            for col,(key,title,desc) in zip(st.columns(2),cards[i:i+2]):
-                with col:
-                    with st.container(border=True):
-                        st.subheader(title); st.caption(desc)
-                        if st.button('Abrir '+title,key='home_'+key,use_container_width=True): st.session_state.tela_ativa=key; st.rerun()
+        st.markdown(f'<div class="ulog-greeting">Olá, {html.escape(str(profile.get("nome", ""))) }!</div><div class="ulog-sub">Visão geral das suas operações</div>',unsafe_allow_html=True)
+        if 'rastreio' in allowed:
+            try:
+                from database import client
+                from rastreamento_ui import group
+                recent=client().table('rastreamentos').select('status').order('criado_em',desc=True).limit(500).execute().data
+                counts=[len(recent),sum(group(r['status'])=='Em trânsito' for r in recent),sum(group(r['status'])=='Entregue' for r in recent)]
+                st.markdown('<div class="ulog-home-kpis">'+''.join(f'<div><strong style="color:{c}">{n}</strong><small>{label}</small></div>' for n,label,c in zip(counts,['Envios','Em trânsito','Entregues'],['#ffffff','#fbbf24','#4ade80']))+'</div>',unsafe_allow_html=True)
+                st.caption('Até 500 envios recentes disponíveis para seu perfil.')
+            except Exception:
+                st.caption('Indicadores temporariamente indisponíveis.')
+        st.markdown('### Operações rápidas')
+        cards=[('cotacao','▦  Cotação','Calcular fretes'),('rastreio','🚚  Rastreamento','Monitorar entregas'),('pedido','▤  Importar pedido','Unificar PDFs'),('embalagem','📦  Embalagem','Peso e medidas'),('etiqueta','▧  Etiquetas','Gerar e imprimir'),('historico','◷  Histórico','Consultar registros')]
+        cards=[card for card in cards if card[0] in allowed]
+        with st.container(key='home_grid'):
+            for i in range(0,len(cards),2):
+                for col,(key,title,desc) in zip(st.columns(2),cards[i:i+2]):
+                    with col:
+                        if st.button(title+'\n'+desc,key='home_'+key,use_container_width=True):
+                            st.session_state.tela_ativa=key; st.rerun()
     elif st.session_state.tela_ativa == 'historico':
         from database import history_page
         history_page(profile)
@@ -616,49 +628,32 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
         '<div class="titulo-etapa">👖 PASSO 2: Produtos</div>',
         unsafe_allow_html=True,
     )
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        qtd_calcas = st.number_input(
-            "Quantidade de Calças:", min_value=0, value=0, key="calc_un"
-        )
-        qtd_bermudas = st.number_input(
-            "Quantidade de Bermudas:", min_value=0, value=0, key="berm_un"
-        )
-        qtd_shorts = st.number_input(
-            "Quantidade de Shorts:", min_value=0, value=0, key="shor_un"
-        )
-        qtd_camisas = st.number_input(
-            "Quantidade de Camisas:", min_value=0, value=0, key="cam_un"
-        )
-        qtd_saias = st.number_input(
-            "Quantidade de Saias:", min_value=0, value=0, key="saia_un"
-        )
-        qtd_croppeds = st.number_input(
-            "Quantidade de Croppeds:", min_value=0, value=0, key="crop_un"
-        )
-
-    with c2:
-        qtd_gola_o = st.number_input(
-            "Quantidade de Gola O:", min_value=0, value=0, key="gola_un"
-        )
-        qtd_tshirt = st.number_input(
-            "Quantidade de T-Shirt:", min_value=0, value=0, key="tsh_un"
-        )
-        qtd_polo = st.number_input(
-            "Quantidade de Gola Polo:", min_value=0, value=0, key="polo_un"
-        )
-        qtd_vestidos = st.number_input(
-            "Quantidade de Vestidos:", min_value=0, value=0, key="vest_un"
-        )
-        qtd_conjuntos = st.number_input(
-            "Quantidade de Conjuntos:", min_value=0, value=0, key="conj_un"
-        )
-        qtd_bones = st.number_input(
-            "Quantidade de Bonés:", min_value=0, value=0, key="bone_un"
-        )
-
-    with c3:
-        extras = {k: st.number_input(label, min_value=0, value=0, key=k) for k,label in [("sacola_un","Sacolas"),("regata_un","Regatas"),("body_un","Bodys"),("outros_un","Outros")]}
+    with st.container(key="product_grid"):
+        a, b = st.columns(2)
+        with a: qtd_calcas = st.number_input('Calças', min_value=0, value=0, key='calc_un')
+        with b: qtd_bermudas = st.number_input('Bermudas', min_value=0, value=0, key='berm_un')
+        a, b = st.columns(2)
+        with a: qtd_shorts = st.number_input('Shorts', min_value=0, value=0, key='shor_un')
+        with b: qtd_camisas = st.number_input('Camisas', min_value=0, value=0, key='cam_un')
+        a, b = st.columns(2)
+        with a: qtd_saias = st.number_input('Saias', min_value=0, value=0, key='saia_un')
+        with b: qtd_croppeds = st.number_input('Croppeds', min_value=0, value=0, key='crop_un')
+        a, b = st.columns(2)
+        with a: qtd_gola_o = st.number_input('Gola O', min_value=0, value=0, key='gola_un')
+        with b: qtd_tshirt = st.number_input('T-Shirt', min_value=0, value=0, key='tsh_un')
+        a, b = st.columns(2)
+        with a: qtd_polo = st.number_input('Gola Polo', min_value=0, value=0, key='polo_un')
+        with b: qtd_vestidos = st.number_input('Vestidos', min_value=0, value=0, key='vest_un')
+        a, b = st.columns(2)
+        with a: qtd_conjuntos = st.number_input('Conjuntos', min_value=0, value=0, key='conj_un')
+        with b: qtd_bones = st.number_input('Bonés', min_value=0, value=0, key='bone_un')
+        extras = {}
+        a, b = st.columns(2)
+        with a: extras['sacola_un'] = st.number_input('Sacolas', min_value=0, value=0, key='sacola_un')
+        with b: extras['regata_un'] = st.number_input('Regatas', min_value=0, value=0, key='regata_un')
+        a, b = st.columns(2)
+        with a: extras['body_un'] = st.number_input('Bodys', min_value=0, value=0, key='body_un')
+        with b: extras['outros_un'] = st.number_input('Outros', min_value=0, value=0, key='outros_un')
     peso_extra = sum(extras[k]*w for k,w in [("sacola_un",.06),("regata_un",.15),("body_un",.2),("outros_un",.3)])
     peso_pecas_puro = peso_extra + (
         (qtd_calcas * 0.60)
@@ -1106,3 +1101,13 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
 elif st.session_state.tela_ativa == "rastreio":
     from rastreamento_ui import page
     page(profile)
+
+# Navegação inferior: mesmos destinos e permissões do menu lateral.
+if not rastreio_param:
+    shortcuts=[(k,t) for k,t in [('inicio','⌂ Início'),('cotacao','▦ Cotar'),('rastreio','🚚 Entregas'),('historico','◷ Histórico')] if k in allowed]
+    if shortcuts:
+        with st.container(key='bottom_nav'):
+            for col,(key,label) in zip(st.columns(len(shortcuts)),shortcuts):
+                with col:
+                    if st.button(label,key='bottom_'+key,use_container_width=True,type='primary' if st.session_state.tela_ativa==key else 'secondary'):
+                        st.session_state.tela_ativa=key; st.rerun()
