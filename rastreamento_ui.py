@@ -150,7 +150,7 @@ def message(d,key,auto=False):
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
     if d['transportadora']=='Correios':
         from public_tracking import make_link
-        customer_url=make_link(d['codigo'])
+        customer_url=make_link(d['codigo'],d.get('cliente',''))
         if not customer_url:
             st.caption('Link Unicam indisponível: confira a configuração da chave ou o código de rastreio.')
     else:
@@ -184,6 +184,7 @@ def message(d,key,auto=False):
             except Exception: st.caption('Consulta oficial indisponível.')
         else: st.caption('Consulta interna não integrada. Use o portal oficial.')
         st.caption('Situação registrada: '+group(d['status']))
+    if not customer_url: return
     wa='https://wa.me/?text='+quote(msg,safe='')
     official=f'<a class="ulog-portal" href="{escape(url,quote=True)}" target="_blank" rel="noopener noreferrer">Portal da transportadora ↗</a>' if url.startswith('https://') else ''
     st.markdown(f'<div class="ulog-actions"><a class="ulog-wa" href="{escape(wa,quote=True)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>{official}</div>',unsafe_allow_html=True)
@@ -351,7 +352,7 @@ def page(profile):
         correios=[r for r in rows if r['transportadora']=='Correios' and r['status']!='Entregue']
         try:
             with st.spinner('Consultando Correios...'):
-                official,_=obter_oficial([r['codigo'] for r in correios],True) if force else ({},False)
+                official,_=obter_oficial([r['codigo'] for r in correios],True) if force else obter_oficial([r['codigo'] for r in correios])
             if force:
                 st.info(f'Consulta concluída: {len(official)} de {len(correios)} envios com retorno oficial.')
             for r in correios:

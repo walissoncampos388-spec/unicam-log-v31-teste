@@ -15,7 +15,11 @@ def interpretar(obj):
         elif code=='FC' and e.get('tipo')=='82': status='Aguardando postagem'
         elif 'saiu para entrega' in desc: status='Em trânsito'
         elif any(x in desc for x in ('extraviado','roubado','entrega não efetuada','endereço incorreto','objeto não localizado')): status='Com ocorrência'
-    return dict(eventos=events,status=status,previsao=obj.get('dtPrevista'),peso=obj.get('peso'),dimensoes=[obj.get(k) for k in ('altura','largura','comprimento')],atualizado=datetime.now(ZoneInfo('America/Sao_Paulo')).isoformat())
+    tipo=obj.get('tipoPostal') or {}
+    if not isinstance(tipo,dict): tipo={}
+    label=' '.join(str(tipo.get(k) or '') for k in ('descricao','categoria')).upper()
+    modalidade='SEDEX' if re.search(r'\bSEDEX\b',label) else 'PAC' if re.search(r'\bPAC\b',label) else ''
+    return dict(modalidade=modalidade,eventos=events,status=status,previsao=obj.get('dtPrevista'),peso=obj.get('peso'),dimensoes=[obj.get(k) for k in ('altura','largura','comprimento')],atualizado=datetime.now(ZoneInfo('America/Sao_Paulo')).isoformat())
 
 def consultar_lote(codes):
     codes=list(dict.fromkeys(c for c in codes if re.fullmatch(r'[A-Z]{2}\d{9}BR',c)))
