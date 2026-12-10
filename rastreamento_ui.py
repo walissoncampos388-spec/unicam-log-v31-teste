@@ -148,8 +148,15 @@ def obter_oficial(codes, force=False):
 def message(d,key,auto=False):
     if not d['codigo'] or not d['transportadora']: return
     url=portal(d['transportadora'],d['codigo']) if d['transportadora']!='Outra' else ''
+    if d['transportadora']=='Correios':
+        from public_tracking import make_link
+        customer_url=make_link(d['codigo'])
+        if not customer_url:
+            st.caption('Link Unicam indisponível: confira a configuração da chave ou o código de rastreio.')
+    else:
+        customer_url=url
     greeting=f"Olá, {d['cliente']}!" if d['cliente'] else 'Olá!'
-    msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\n{url}\n\n*AQUI SOMOS VOCÊ!*"
+    msg=f"{greeting} Seguem os dados para acompanhar seu pedido da *Unicam Modas Jaraguá*.\n\nTransportadora: {d['transportadora']}\nCódigo: {d['codigo']}\n{customer_url}\n\n*AQUI SOMOS VOCÊ!*"
     if auto:
         st.markdown('**Movimentações da entrega**')
         if d['transportadora']=='Correios':

@@ -27,6 +27,12 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+# Isolate customer route before any internal state, data or navigation.
+if 'entrega' in st.query_params:
+    from public_tracking import render
+    render()
+    st.stop()
+
 # VERIFICAÇÃO DE QUERY PARAMS (SE O CLIENTE CLICOU NO LINK DIRETO)
 query_params = st.query_params
 rastreio_param = ""  # Acesso público desativado nesta versão de teste.
