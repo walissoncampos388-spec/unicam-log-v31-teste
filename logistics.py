@@ -72,9 +72,12 @@ def label_source(data, kind):
         if not m: raise ValueError('Bloco de cliente não localizado.')
         b=m.group(1)
         d={'name':get(r'Nome:[ \t]*(.*?)(?:[ \t]{2,}|$)',b),'doc':get(r'CPF/CNPJ:[ \t]*([\d.\-/]+)',b),'phone':get(r'Telefone:[ \t]*([\d()+ -]+)',b),'carrier':get(r'Transportadora:[ \t]*([^\n]+)',text)}
+        city_uf=get(r'CIDADE/UF:[ \t]*([^\n]+)',b)
+        match=re.fullmatch(r'(.+?)\s*[-–/]\s*([A-Z]{2})',city_uf,re.I)
+        if match: d.update(city=match.group(1).strip(),uf=match.group(2).upper())
         d['address']=' | '.join(filter(None,[get(r'Endereço:[ \t]*(.*?)(?:[ \t]{2,}|$)',b),get(r'Bairro:[ \t]*([^\n]+)',b),get(r'CIDADE/UF:[ \t]*([^\n]+)',b),get(r'CEP:[ \t]*(\d{5}-?\d{3})',b)]))
         return d
-    m=re.search(r'DESTINAT[ÁA]RIO\s*/\s*REMETENTE(.*?)(?:^\s*FATURA|^\s*DUPLICATAS|^\s*C[ÁA]LCULO DO IMPOSTO|^\s*TRANSPORTADOR|$)',text,re.I|re.S|re.M)
+    m=re.search(r'DESTINAT[ÁA]RIO\s*/\s*REMETENTE(.*?)(?:^\s*FATURA|^\s*DUPLICATAS|^\s*C[ÁA]LCULO DO IMPOSTO|^\s*TRANSPORTADOR|\Z)',text,re.I|re.S|re.M)
     if not m: raise ValueError('Bloco destinatário do DANFE não localizado. Preencha manualmente.')
     b=m.group(1)
     # Only use explicitly labelled inline values; avoid guessing from adjacent columns.
@@ -106,7 +109,7 @@ def danfe_columns(block, labels):
     lines=block.splitlines()
     for i,line in enumerate(lines):
         if all(re.search(label,line,re.I) for label in labels):
-            starts=[max(0,re.search(label,line,re.I).start()-2) for label in labels]
+            starts=[max(0,re.search(label,line,re.I).start()-4) for label in labels]
             value=next((x for x in lines[i+1:] if x.strip()),'')
             return [value[a:b].strip() for a,b in zip(starts,starts[1:]+[None])]
     return ['']*len(labels)

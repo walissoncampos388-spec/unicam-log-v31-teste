@@ -386,9 +386,9 @@ def page(profile):
         filterkey='delivery_filter_'+owner
         if st.session_state.get(filterkey) not in options: st.session_state[filterkey]='Todos'
         with st.container(key='delivery_kpis'):
-            for start in range(0,len(options),2):
-                cols=st.columns(2)
-                for col,g in zip(cols,options[start:start+2]):
+            for batch in (options[:2],options[2:]):
+                cols=st.columns(len(batch))
+                for col,g in zip(cols,batch):
                     col.button(labels[g],key='filter_'+g,use_container_width=True,type='primary' if st.session_state[filterkey]==g else 'secondary',on_click=lambda value=g: st.session_state.update({filterkey:value}))
         selected=st.session_state[filterkey]
         st.caption('Até 500 registros recentes • Correios: consulta oficial; demais: situação manual')

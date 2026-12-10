@@ -106,7 +106,7 @@ def tools_page(page):
         default_n=min(100,int(d.get('volumes',default_n)))
         key='label_'+hashlib.sha256(source.encode()).hexdigest()[:16]
         st.caption('Confira todos os campos. A quantidade de volumes deve corresponder ao envio real.')
-        city=st.text_input('Cidade / UF (destaque na etiqueta)',value=' - '.join(filter(None,[d.get('city',''),d.get('uf','')])),key=key+'city')
+        city=st.text_input('Cidade / UF (destaque na etiqueta)',value=' - '.join(filter(None,[d.get('city',''),d.get('uf','')])),key=key+'city_v2')
         name=st.text_input('Destinatário',value=d.get('name',''),key=key+'name')
         address=st.text_area('Endereço completo e CEP',value=d.get('address',''),key=key+'address')
         doc=st.text_input('CPF/CNPJ',value=d.get('doc',''),key=key+'doc')
@@ -155,7 +155,7 @@ def nf_request(dest,grouped,n,total,source_key):
     street=a.text_input('Endereço (rua, quadra e lote)',dest.get('street',''),key=key+'street')
     number=b.text_input('Número (confira se já consta no endereço)',key=key+'number')
     neighborhood=a.text_input('Bairro',dest.get('neighborhood',''),key=key+'bairro')
-    city=b.text_input('Cidade',dest.get('city',''),key=key+'city')
+    city=b.text_input('Cidade',dest.get('city',''),key=key+'city_v2')
     uf=a.text_input('Estado',dest.get('uf',''),key=key+'uf')
     cep=b.text_input('CEP',dest.get('cep',''),key=key+'cep')
     doc=a.text_input('CPF/CNPJ',dest.get('doc',''),key=key+'doc')

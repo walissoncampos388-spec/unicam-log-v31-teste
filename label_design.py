@@ -25,8 +25,8 @@ def label_pdf(name,address,doc,phone,carrier,nf,volumes,city=''):
         y=H-65; c.setFillColorRGB(0,0,0); c.setFont('Helvetica-Bold',size)
         for line in lines: c.drawString(x+4,y,line); y-=size+3
         if nf:
-            box(160,65); center(city or 'CIDADE / UF',185,22)
-            box(75,76); center('NOTA FISCAL',124,21); center('Nº '+str(nf),91,30)
+            box(165,70); center(city or 'CIDADE / UF',192,24)
+            box(75,82); center('NOTA FISCAL',128,22); center('Nº '+str(nf),92,32)
         else:
             box(75,150); center(city or 'CIDADE / UF',143,28)
         center('TRANSPORTADORAS DE ENVIO' if len(carriers)==2 else 'TRANSPORTADORA DE ENVIO',60,12)
