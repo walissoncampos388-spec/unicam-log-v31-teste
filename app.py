@@ -1,4 +1,5 @@
 import base64
+import drafts
 import os
 import html
 from pathlib import Path
@@ -46,9 +47,9 @@ if "tela_ativa" not in st.session_state:
     else:
         st.session_state.tela_ativa = "inicio"
 
-if "cidade_input_fiel" not in st.session_state:
+if not os.getenv("UNICAM_DRAFT_DIR") and "cidade_input_fiel" not in st.session_state:
     st.session_state["cidade_input_fiel"] = ""
-if "uf_input_fiel" not in st.session_state:
+if not os.getenv("UNICAM_DRAFT_DIR") and "uf_input_fiel" not in st.session_state:
     st.session_state["uf_input_fiel"] = ""
 if "rastreio_gerado" not in st.session_state:
     st.session_state["rastreio_gerado"] = True if rastreio_param else False
@@ -567,6 +568,8 @@ if not rastreio_param:
     profile, allowed = require_login()
     if st.session_state.tela_ativa not in allowed:
         st.session_state.tela_ativa = 'inicio'
+    store = drafts.begin(profile, allowed)
+    draft = drafts.current()
     pages={'inicio':'Início','cotacao':'Cotação','rastreio':'Rastreamento','pedido':'Importar PDF','embalagem':'Embalagem','etiqueta':'Etiquetas','historico':'Histórico'}
     with st.sidebar:
         st.title('UNICAM LOG')
@@ -622,11 +625,12 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
         )
 
     desabilitar_campos = False
-    if cep_input != st.session_state.get("ultimo_cep"):
+    cep_changed = cep_input != st.session_state.get("ultimo_cep")
+    if cep_changed:
         st.session_state["cidade_input_fiel"] = ""
         st.session_state["uf_input_fiel"] = ""
         st.session_state["ultimo_cep"] = cep_input
-    if cep_input:
+    if cep_input and (not draft or cep_changed):
         cep_limpo = cep_input.replace("-", "").replace(" ", "")
         if len(cep_limpo) == 8 and cep_limpo.isdigit():
             try:
@@ -763,7 +767,11 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
             limite = 30 if meio_envio_selecionado.startswith("Correios") else 50
             if meio_envio_selecionado != "Não Dividir fardo":
                 num_volumes = max(1, math.ceil(peso_pecas_puro / (limite - 0.4)))
-            num_volumes = int(st.number_input("Volumes (ajuste manual)", min_value=1, max_value=max(100, num_volumes), value=num_volumes))
+            if draft:
+                if draft.data.get("auto_volumes", num_volumes) != num_volumes:
+                    st.session_state["volumes_reais"] = num_volumes
+                draft.data["auto_volumes"] = num_volumes
+            num_volumes = int(st.number_input("Volumes (ajuste manual)", min_value=1, max_value=max(100, num_volumes), value=num_volumes, key="volumes_reais" if draft else None))
             peso_total_calculado = peso_pecas_puro + 0.4 * num_volumes
         peso_por_volume = (
             peso_total_calculado / num_volumes if num_volumes > 0 else 0
@@ -821,11 +829,11 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                 "XG (Fardo Master)",
             )
 
-        if total_pecas and st.checkbox("Informar peso e medidas reais por volume"):
-            peso_por_volume = st.number_input("Peso por volume (kg)", min_value=0.1, value=round(peso_por_volume, 2))
-            comp = st.number_input("Comprimento (cm)", min_value=1, value=comp)
-            larg = st.number_input("Largura (cm)", min_value=1, value=larg)
-            alt = st.number_input("Altura (cm)", min_value=1, value=alt)
+        if total_pecas and st.checkbox("Informar peso e medidas reais por volume", key="medidas_reais" if draft else None):
+            peso_por_volume = st.number_input("Peso por volume (kg)", min_value=0.1, value=round(peso_por_volume, 2), key="peso_real" if draft else None)
+            comp = st.number_input("Comprimento (cm)", min_value=1, value=comp, key="comprimento" if draft else None)
+            larg = st.number_input("Largura (cm)", min_value=1, value=larg, key="largura" if draft else None)
+            alt = st.number_input("Altura (cm)", min_value=1, value=alt, key="altura" if draft else None)
             peso_total_calculado = peso_por_volume * num_volumes
         st.caption(f"Cubagem estimada: {comp*larg*alt*num_volumes/1000000:.3f} m³. Confirme após embalar.")
 
@@ -865,7 +873,15 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
         on_click=resetar_texto_whatsapp,
     )
 
-    if btn_calcular or st.session_state.get("frete_calculado_ok", False):
+    if draft:
+        inputs = [cep_input, st.session_state.cidade_input_fiel, st.session_state.uf_input_fiel,
+                  [st.session_state[k] for k in sorted(drafts.QUANTITIES)],
+                  num_volumes, peso_total_calculado, comp, larg, alt, valor_para_seguro, meio_envio_selecionado]
+        draft.data["summary"] = inputs
+        if draft.stale(inputs, 300):
+            st.warning("Tarifas antigas ou dados alterados. Calcule novamente para revalidar antes de compartilhar.")
+    reuse = bool(draft and not btn_calcular)
+    if btn_calcular or (draft.data.get("result") if draft else st.session_state.get("frete_calculado_ok", False)):
         st.session_state["frete_calculado_ok"] = True
         cidade_busca = (
             st.session_state.get("cidade_input_fiel", "").strip().upper()
@@ -913,7 +929,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
             opcoes_whatsapp = []
             cotacoes_api = []
 
-            if cep_input and re.fullmatch(r"\d{8}", cep_input.replace("-", "").replace(" ", "")):
+            if not reuse and cep_input and re.fullmatch(r"\d{8}", cep_input.replace("-", "").replace(" ", "")):
                 cotacoes_api, status_frenet = cotar_frenet(
                     cep_input,
                     peso_total_calculado,
@@ -968,7 +984,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                 else:
                     st.warning("Nenhuma cotação online disponível.")
 
-            if not df_fretes_fixos.empty:
+            if not reuse and not df_fretes_fixos.empty:
                 resultados_fixos = df_fretes_fixos[
                     (df_fretes_fixos["CIDADE"] == cidade_busca)
                     & (df_fretes_fixos["UF"] == uf_busca)
@@ -1075,6 +1091,10 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                                     f"📞 Contato: {row['FONE']}\n"
                                 )
 
+            if draft:
+                if btn_calcular:
+                    drafts.results(draft, inputs, opcoes_whatsapp)
+                opcoes_whatsapp = draft.data.get("result", {}).get("options", [])
             if opcoes_whatsapp:
                 st.markdown(
                     '<div class="bloco-etapa" style="border-top-color:'
@@ -1089,7 +1109,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                         lines.append(line)
                     return "\n".join(lines)
                 options = [clean_option(x) for x in opcoes_whatsapp]
-                selected = [x for i,x in enumerate(options) if st.checkbox(x.splitlines()[0].replace("*", ""), value=True, key=f"frete_opcao_{i}")]
+                selected = drafts.choose(draft, options) if draft else [x for i,x in enumerate(options) if st.checkbox(x.splitlines()[0].replace("*", ""), value=True, key=f"frete_opcao_{i}")]
                 texto_opcoes = "\n\n".join(selected)
                 mensagem_vendedor = (
                     "Olá! Segue a cotação de frete para o seu pedido da *Unicam"
@@ -1104,29 +1124,33 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     "_Qual destas opções fica melhor para fazermos o seu envio?_"
                 )
 
-                texto_editavel = st.text_area(
+                if draft and draft.stale(inputs, 300):
+                    mensagem_vendedor = draft.data["result"].get("generated", mensagem_vendedor)
+                    st.warning("Prévia da cotação anterior. Revalide as tarifas antes de usar.")
+                texto_editavel = drafts.message(draft, mensagem_vendedor) if draft else st.text_area(
                     "Pré-visualização:",
                     value=mensagem_vendedor,
                     height=250,
                     key="txt_area_print_" + __import__("hashlib").sha256(mensagem_vendedor.encode()).hexdigest()[:16],
                 )
-                registro = {"Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes": num_volumes, "Peso kg": round(peso_total_calculado,2), "Cotação": texto_editavel, "CEP": cep_input, "Valor declarado": float(valor_para_seguro), "Dimensões": [int(comp), int(larg), int(alt)]}
-                from database import quote_save_button
-                quote_save_button(registro, profile)
-                link_whatsapp = f"https://api.whatsapp.com/send?text={urllib.parse.quote(texto_editavel)}"
+                if not draft or (not draft.failed and not draft.stale(inputs, 300)):
+                    registro = {"Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes": num_volumes, "Peso kg": round(peso_total_calculado,2), "Cotação": texto_editavel, "CEP": cep_input, "Valor declarado": float(valor_para_seguro), "Dimensões": [int(comp), int(larg), int(alt)]}
+                    from database import quote_save_button
+                    quote_save_button(registro, profile)
+                    link_whatsapp = f"https://api.whatsapp.com/send?text={urllib.parse.quote(texto_editavel)}"
 
-                st.markdown(
-                    f"""
-                    <a href="{link_whatsapp}" target="_blank" style="text-decoration: none;">
-                        <div style="background: linear-gradient(135deg, #25d366 0%, #16a34a 100%); color: white; text-align: center; padding: 16px; border-radius: 12px; font-weight: 700; margin-bottom: 8px;">
-                            📲 ENVIAR COTAÇÃO PARA O WHATSAPP DO CLIENTE
-                        </div>
-                    </a>
-                """,
-                    unsafe_allow_html=True,
-                )
+                    st.markdown(
+                        f"""
+                        <a href="{link_whatsapp}" target="_blank" style="text-decoration: none;">
+                            <div style="background: linear-gradient(135deg, #25d366 0%, #16a34a 100%); color: white; text-align: center; padding: 16px; border-radius: 12px; font-weight: 700; margin-bottom: 8px;">
+                                📲 ENVIAR COTAÇÃO PARA O WHATSAPP DO CLIENTE
+                            </div>
+                        </a>
+                    """,
+                        unsafe_allow_html=True,
+                    )
 
-                st_copy_to_clipboard(texto_editavel)
+                    st_copy_to_clipboard(texto_editavel)
 
                 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -1135,6 +1159,8 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
 elif st.session_state.tela_ativa == "rastreio":
     from rastreamento_ui import page
     page(profile)
+
+drafts.finish(store, st.session_state.tela_ativa)
 
 # Navegação inferior: mesmos destinos e permissões do menu lateral.
 if not rastreio_param:

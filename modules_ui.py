@@ -1,4 +1,5 @@
 import streamlit as st
+import drafts
 from responsive_ui import responsive_table
 import pandas as pd
 import hashlib
@@ -15,8 +16,10 @@ from label_design import label_pdf
 def tools_page(page):
     if page=='pedido':
         st.header('Importar e unificar pedidos')
-        files=st.file_uploader('Arraste ou selecione um ou mais pedidos PDF',type=['pdf'],accept_multiple_files=True)
-        if not files: return
+        draft = drafts.current()
+        snapshot = draft.data.get('pdf') if draft else None
+        files=st.file_uploader('Arraste ou selecione um ou mais pedidos PDF',type=['pdf'],accept_multiple_files=True, key="upload_"+draft.key if draft else None)
+        if not files and not snapshot: return
         rows=[]; seen=set(); orders=set(); docs=set(); ceps=set(); uncertain=False; totals_ok=True; destinations=[]
         for f in files:
             data=f.getvalue(); digest=hashlib.sha256(data).hexdigest()
@@ -52,14 +55,28 @@ def tools_page(page):
             totals_ok=totals_ok and ok
             if not ok: st.warning(f'Total não conferido: {f.name}.')
             for item in items: rows.append(dict(item,Pedido=order.group(1) if order else f.name))
+        if files and draft:
+            if snapshot and snapshot['seen'] != sorted(seen):
+                for k in list(st.session_state):
+                    if drafts.order_key(k):
+                        del st.session_state[k]
+                draft.data['fields'] = {k:v for k,v in draft.data['fields'].items() if k in drafts.QUOTE}
+                draft.data.pop('send', None)
+            draft.data['pdf'] = dict(rows=rows, seen=sorted(seen), destinations=destinations,
+                                     uncertain=uncertain, totals_ok=totals_ok, docs=sorted(docs),
+                                     ceps=sorted(ceps), orders=sorted(orders))
+        elif not files:
+            st.caption('Pedido recuperado dos dados extraídos. Os PDFs originais não foram armazenados.')
+            rows, seen, destinations, uncertain, totals_ok, docs, ceps, orders = (
+                snapshot[k] for k in ('rows','seen','destinations','uncertain','totals_ok','docs','ceps','orders'))
         if len(docs)>1 or len(ceps)>1:
             st.warning('Clientes ou CEPs diferentes. Confira autorização e destino antes de unificar.')
-            if not st.checkbox('Confirmo que estes pedidos podem seguir juntos'): return
-        if len(orders)>1 and uncertain and not st.checkbox('Confirmei manualmente que todos os pedidos são do mesmo cliente e destino'): return
-        if not totals_ok and not st.checkbox('Conferi manualmente os produtos e valores dos PDFs'): return
-        dest=destinations[st.selectbox('Destinatário principal',range(len(destinations)),format_func=lambda i: destinations[i]['name']+' | '+destinations[i]['cep']+' | '+str(destinations[i]['order']))]; cep=dest['cep']; df=pd.DataFrame(rows); actual=df['Total PDF'].sum()
+            if not st.checkbox('Confirmo que estes pedidos podem seguir juntos',key='confirma_destino' if draft else None): return
+        if len(orders)>1 and uncertain and not st.checkbox('Confirmei manualmente que todos os pedidos são do mesmo cliente e destino',key='confirma_cliente' if draft else None): return
+        if not totals_ok and not st.checkbox('Conferi manualmente os produtos e valores dos PDFs',key='confirma_total' if draft else None): return
+        dest=destinations[st.selectbox('Destinatário principal',range(len(destinations)),key='destino_pdf' if draft else None,format_func=lambda i: destinations[i]['name']+' | '+destinations[i]['cep']+' | '+str(destinations[i]['order']))]; cep=dest['cep']; df=pd.DataFrame(rows); actual=df['Total PDF'].sum()
         a,b,c=st.columns(3); a.metric('Pedidos',len(orders)); b.metric('Unidades',int(df['Quantidade'].sum())); c.metric('Valor dos itens',brl(actual))
-        df['Enviar']=df['Quantidade']
+        df['Enviar']=draft.data.get('send', df['Quantidade']) if draft else df['Quantidade']
         mode=st.radio('Modo de edição',['Lista','Tabela'],horizontal=True,key='split_mode393')
         if mode=='Tabela':
             edit=st.data_editor(df,disabled=list(df.columns[:-1]),column_config={'Enviar':st.column_config.NumberColumn(min_value=0,step=1,required=True)},hide_index=True,use_container_width=True)
@@ -68,18 +85,25 @@ def tools_page(page):
             for i,r in df.iterrows():
                 with st.container(border=True):
                     st.write(str(r['Produto'])); st.caption(f"{r['Fornecedor']} • {int(r['Quantidade'])} peças")
-                    nsend=st.number_input('Enviar',min_value=0,max_value=int(r['Quantidade']),value=int(r['Quantidade']),step=1,key=f'split_{batch}_{i}')
+                    nsend=st.number_input('Enviar',min_value=0,max_value=int(r['Quantidade']),value=int(r['Enviar']),step=1,key=f'split_{batch}_{i}')
                     edit.loc[i,'Enviar']=nsend; st.caption(f"Guardar: {int(r['Quantidade'])-nsend} peças")
         if edit['Enviar'].isna().any() or (edit['Enviar']<0).any() or (edit['Enviar']>edit['Quantidade']).any() or (edit['Enviar']%1!=0).any(): st.error('Quantidade a enviar deve ser inteira e não exceder o pedido.'); return
+        if draft:
+            draft.data['send'] = edit['Enviar'].astype(int).tolist()
         edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); responsive_table(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
         st.metric('Valor guardado',brl((edit['Guardar']*edit['Unitário']).sum())); st.download_button('Baixar separação PDF',separation_pdf(edit),'separacao.pdf','application/pdf'); st.download_button('Baixar separação CSV',edit.to_csv(index=False).encode('utf-8-sig'),'separacao.csv','text/csv'); n=st.number_input('Volumes',1,100,1,key='pdf_vol'); show_volumes(grouped,n)
         nf_request(dest,grouped,n,float(edit['Valor envio'].sum()),hashlib.sha256('|'.join(sorted(seen)).encode()).hexdigest()[:12])
         mapping={'Calças':'calc_un','Bermudas':'berm_un','Shorts':'shor_un','Camisas':'cam_un','Saias':'saia_un','Croppeds':'crop_un','Camisetas':'gola_un','T-shirts':'tsh_un','Polos':'polo_un','Vestidos':'vest_un','Conjuntos':'conj_un','Bonés':'bone_un','Sacolas':'sacola_un','Regatas':'regata_un','Bodys':'body_un','Outros':'outros_un','Blusas':'outros_un'}
+        if draft:
+            draft.collect(st.session_state, 'pedido')
         if st.button('Usar seleção nas etiquetas'):
             st.session_state['label_mode394']='Pedido já importado'; st.session_state['label_dest']=dest; st.session_state['label_n']=n; st.session_state['tela_ativa']='etiqueta'; st.rerun()
         if st.button('Usar seleção na cotação',type='primary'):
             for key in set(mapping.values()): st.session_state[key]=sum(grouped.get(cat,0) for cat,k in mapping.items() if k==key)
-            st.session_state['nf_manual_txt']=f"{edit['Valor envio'].sum():.2f}"; st.session_state['cep_input_fiel']=cep; st.session_state['tela_ativa']='cotacao'; st.session_state['frete_calculado_ok']=False; st.rerun()
+            st.session_state['nf_manual_txt']=f"{edit['Valor envio'].sum():.2f}"; st.session_state['cep_input_fiel']=cep; st.session_state['tela_ativa']='cotacao'; st.session_state['frete_calculado_ok']=False
+            if draft:
+                draft.collect(st.session_state, 'cotacao')
+            st.rerun()
     elif page=='embalagem':
         st.header('Peso, medidas e divisão de volumes'); cols=st.columns(3); quantities={k:cols[i%3].number_input(k,0,100000,0,key='emb_'+k) for i,k in enumerate(WEIGHTS)}; n=st.number_input('Volumes',1,100,1); show_volumes(quantities,n)
     elif page=='etiqueta':
