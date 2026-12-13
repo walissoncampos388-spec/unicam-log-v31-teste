@@ -1,5 +1,7 @@
 # Etapas 3A e 3B | Continuidade de cotações em homologação
 
+> Atualização 3C.1. Para migrações e acesso, siga [ETAPA-3C1.md](ETAPA-3C1.md). Os arquivos em proposed foram promovidos e os procedimentos SQL antigos estão obsoletos.
+
 ## Diagnóstico e escopo
 
 No commit e1cec722, dois AppTests consecutivos do mesmo usuário simulado mostraram 2 calças e uma mensagem na primeira sessão, zero calças e nenhuma mensagem na segunda. O cookie recupera uma referência ao cliente autenticado em memória. Os widgets não recuperam os valores de uma sessão anterior. Mudar de tela também remove widgets inativos.

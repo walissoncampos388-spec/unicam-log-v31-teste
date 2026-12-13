@@ -1,5 +1,4 @@
--- Proposta para banco novo de homologação. Aplicação manual após revisão.
-begin;
+-- Persistência exclusiva de homologação.
 create table public.quote_drafts (
  id uuid primary key, owner_id uuid not null references auth.users(id),
  revision bigint not null default 1 check (revision>0),
@@ -28,6 +27,7 @@ create table public.draft_settings (
  ttl_seconds int not null default 1800 check(ttl_seconds>0),
  auto_archive boolean not null default true
 );
+alter table public.draft_settings enable row level security;
 insert into public.draft_settings default values;
 revoke all on public.draft_settings from public, anon, authenticated;
 
@@ -43,6 +43,7 @@ declare
  deadline timestamptz;
  op uuid;
 begin
+ if actor is null or (auth.jwt()->>'is_anonymous')::boolean is true then raise insufficient_privilege; end if;
  select nome into label from public.profiles where id=actor and ativo
    and cargo in ('administrador','logistica','vendedor') for share;
  if not found then raise insufficient_privilege; end if;
@@ -91,4 +92,3 @@ end;
 $$;
 revoke all on function public.write_quote_draft(text,uuid,bigint,jsonb) from public,anon,authenticated;
 grant execute on function public.write_quote_draft(text,uuid,bigint,jsonb) to authenticated;
-commit;

@@ -1,5 +1,7 @@
 # 3C | Preparação do laboratório independente
 
+> Atualização 3C.1. Para migrações e acesso, siga [ETAPA-3C1.md](ETAPA-3C1.md). Os arquivos em proposed foram promovidos e os procedimentos SQL antigos estão obsoletos.
+
 Este procedimento é para uma futura janela autorizada. Nenhum recurso remoto foi criado ou alterado nesta etapa, exceto a publicação do código em v4.0-dev. Não aplique os arquivos em produção nem sobre as propostas antigas. Os scripts foram preparados para um projeto vazio.
 
 ## O que foi validado

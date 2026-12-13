@@ -1,7 +1,3 @@
-insert into auth.users select ('00000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,6) i;
-insert into public.profiles select id,'Teste',case right(id::text,1)
- when '3' then 'financeiro' when '5' then 'administrador' when '6' then 'logistica'
- else 'vendedor' end, right(id::text,1)<>'4' from auth.users;
 set role authenticated;
 set test.uid='00000000-0000-0000-0000-000000000001';
 do $$
