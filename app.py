@@ -1,5 +1,6 @@
 import base64
 import drafts
+from lab_config import lab
 import os
 import html
 from pathlib import Path
@@ -29,6 +30,8 @@ st.set_page_config(
 )
 
 # Isolate customer route before any internal state, data or navigation.
+if lab() and 'entrega' in st.query_params:
+    st.stop()
 if 'entrega' in st.query_params:
     from public_tracking import render
     render()
@@ -47,9 +50,9 @@ if "tela_ativa" not in st.session_state:
     else:
         st.session_state.tela_ativa = "inicio"
 
-if not os.getenv("UNICAM_DRAFT_DIR") and "cidade_input_fiel" not in st.session_state:
+if not lab() and not os.getenv("UNICAM_DRAFT_DIR") and "cidade_input_fiel" not in st.session_state:
     st.session_state["cidade_input_fiel"] = ""
-if not os.getenv("UNICAM_DRAFT_DIR") and "uf_input_fiel" not in st.session_state:
+if not lab() and not os.getenv("UNICAM_DRAFT_DIR") and "uf_input_fiel" not in st.session_state:
     st.session_state["uf_input_fiel"] = ""
 if "rastreio_gerado" not in st.session_state:
     st.session_state["rastreio_gerado"] = True if rastreio_param else False
@@ -566,6 +569,11 @@ st.markdown(f"""<div class='ulog-brand' style='display:flex;align-items:center;g
 if not rastreio_param:
     from database import require_login
     profile, allowed = require_login()
+    if lab():
+        st.info("Homologação isolada · apenas dados fictícios · compartilhamento simulado")
+        allowed = allowed & {"inicio", "historico", "pedido", "cotacao"}
+    if receipt := st.session_state.pop("_draft_receipt", None):
+        st.success(receipt)
     if st.session_state.tela_ativa not in allowed:
         st.session_state.tela_ativa = 'inicio'
     store = drafts.begin(profile, allowed)
@@ -630,7 +638,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
         st.session_state["cidade_input_fiel"] = ""
         st.session_state["uf_input_fiel"] = ""
         st.session_state["ultimo_cep"] = cep_input
-    if cep_input and (not draft or cep_changed):
+    if not lab() and cep_input and (not draft or cep_changed):
         cep_limpo = cep_input.replace("-", "").replace(" ", "")
         if len(cep_limpo) == 8 and cep_limpo.isdigit():
             try:
@@ -873,12 +881,13 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
         on_click=resetar_texto_whatsapp,
     )
 
+    draft_record = None
     if draft:
         inputs = [cep_input, st.session_state.cidade_input_fiel, st.session_state.uf_input_fiel,
                   [st.session_state[k] for k in sorted(drafts.QUANTITIES)],
                   num_volumes, peso_total_calculado, comp, larg, alt, valor_para_seguro, meio_envio_selecionado]
         draft.data["summary"] = inputs
-        if draft.stale(inputs, 300):
+        if draft.stale(inputs):
             st.warning("Tarifas antigas ou dados alterados. Calcule novamente para revalidar antes de compartilhar.")
     reuse = bool(draft and not btn_calcular)
     if btn_calcular or (draft.data.get("result") if draft else st.session_state.get("frete_calculado_ok", False)):
@@ -929,7 +938,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
             opcoes_whatsapp = []
             cotacoes_api = []
 
-            if not reuse and cep_input and re.fullmatch(r"\d{8}", cep_input.replace("-", "").replace(" ", "")):
+            if not lab() and not reuse and cep_input and re.fullmatch(r"\d{8}", cep_input.replace("-", "").replace(" ", "")):
                 cotacoes_api, status_frenet = cotar_frenet(
                     cep_input,
                     peso_total_calculado,
@@ -1124,7 +1133,7 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     "_Qual destas opções fica melhor para fazermos o seu envio?_"
                 )
 
-                if draft and draft.stale(inputs, 300):
+                if draft and draft.stale(inputs):
                     mensagem_vendedor = draft.data["result"].get("generated", mensagem_vendedor)
                     st.warning("Prévia da cotação anterior. Revalide as tarifas antes de usar.")
                 texto_editavel = drafts.message(draft, mensagem_vendedor) if draft else st.text_area(
@@ -1133,8 +1142,11 @@ if st.session_state.tela_ativa == "cotacao" and not rastreio_param:
                     height=250,
                     key="txt_area_print_" + __import__("hashlib").sha256(mensagem_vendedor.encode()).hexdigest()[:16],
                 )
-                if not draft or (not draft.failed and not draft.stale(inputs, 300)):
+                if not draft or (not draft.failed and not draft.stale(inputs)):
                     registro = {"Peças": total_pecas, "Destino": cidade_busca+" - "+uf_busca, "Volumes": num_volumes, "Peso kg": round(peso_total_calculado,2), "Cotação": texto_editavel, "CEP": cep_input, "Valor declarado": float(valor_para_seguro), "Dimensões": [int(comp), int(larg), int(alt)]}
+                    if draft:
+                        draft_record = registro
+                if not draft:
                     from database import quote_save_button
                     quote_save_button(registro, profile)
                     link_whatsapp = f"https://api.whatsapp.com/send?text={urllib.parse.quote(texto_editavel)}"
@@ -1161,6 +1173,8 @@ elif st.session_state.tela_ativa == "rastreio":
     page(profile)
 
 drafts.finish(store, st.session_state.tela_ativa)
+if store and st.session_state.tela_ativa == "cotacao" and draft_record:
+    drafts.commercial_actions(store, draft, inputs, draft_record)
 
 # Navegação inferior: mesmos destinos e permissões do menu lateral.
 if not rastreio_param:

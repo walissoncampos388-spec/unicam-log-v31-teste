@@ -92,6 +92,8 @@ def tools_page(page):
             draft.data['send'] = edit['Enviar'].astype(int).tolist()
         edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); responsive_table(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
         st.metric('Valor guardado',brl((edit['Guardar']*edit['Unitário']).sum())); st.download_button('Baixar separação PDF',separation_pdf(edit),'separacao.pdf','application/pdf'); st.download_button('Baixar separação CSV',edit.to_csv(index=False).encode('utf-8-sig'),'separacao.csv','text/csv'); n=st.number_input('Volumes',1,100,1,key='pdf_vol'); show_volumes(grouped,n)
+        if draft:
+            draft.data['order_weight'] = sum(WEIGHTS[k]*q for k,q in grouped.items()) + .4*min(n,sum(grouped.values()))
         nf_request(dest,grouped,n,float(edit['Valor envio'].sum()),hashlib.sha256('|'.join(sorted(seen)).encode()).hexdigest()[:12])
         mapping={'Calças':'calc_un','Bermudas':'berm_un','Shorts':'shor_un','Camisas':'cam_un','Saias':'saia_un','Croppeds':'crop_un','Camisetas':'gola_un','T-shirts':'tsh_un','Polos':'polo_un','Vestidos':'vest_un','Conjuntos':'conj_un','Bonés':'bone_un','Sacolas':'sacola_un','Regatas':'regata_un','Bodys':'body_un','Outros':'outros_un','Blusas':'outros_un'}
         if draft:

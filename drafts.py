@@ -1,7 +1,9 @@
 """Rascunhos de homologação. Sem conexão com o histórico ou com o Supabase."""
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from lab_config import lab
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,10 @@ import time
 import uuid
 
 import streamlit as st
+
+
+class StoreError(Exception):
+    pass
 
 
 class Conflict(Exception):
@@ -21,7 +27,7 @@ class Limit(Exception):
 
 
 class LocalStore:
-    def __init__(self, directory, owner, limit=5):
+    def __init__(self, directory, owner, limit=10):
         if not owner or limit < 1 or not Path(directory).is_absolute():
             raise ValueError("Configuração de rascunhos inválida")
         root = Path(directory).resolve()
@@ -32,6 +38,7 @@ class LocalStore:
             raise PermissionError("Pasta de homologação sem isolamento")
         self.path = root / "drafts.sqlite3"
         self.owner = str(owner)
+        self.labels = {}
         self.limit = limit
         with closing(self.connect()) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS drafts (
@@ -43,8 +50,10 @@ class LocalStore:
 
     def list(self):
         with closing(self.connect()) as db:
-            return db.execute("SELECT id, revision, updated FROM drafts WHERE owner=? ORDER BY updated DESC",
+            rows = db.execute("SELECT id, revision, updated, payload FROM drafts WHERE owner=? ORDER BY updated DESC",
                               (self.owner,)).fetchall()
+            self.labels = {key: describe(json.loads(body)) for key, _, _, body in rows}
+            return [row[:3] for row in rows]
 
     def load(self, key):
         with closing(self.connect()) as db:
@@ -69,6 +78,24 @@ class LocalStore:
                 db.execute("INSERT INTO drafts VALUES (?,?,1,?,?)", (self.owner, key, now, body))
         return revision + 1, now
 
+    def finalize(self, draft, record):
+        # Histórico sintético, separado do histórico da aplicação.
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS test_history
+                       (owner TEXT, id TEXT, revision INTEGER, record TEXT, snapshot TEXT,
+                        PRIMARY KEY(owner,id,revision))""")
+            row = db.execute("SELECT payload FROM drafts WHERE owner=? AND id=? AND revision=?",
+                             (self.owner, draft.key, draft.revision)).fetchone()
+            if not row or row[0] != draft.saved or draft.stale(draft.data["summary"]):
+                raise Conflict
+            db.execute("INSERT INTO test_history VALUES (?,?,?,?,?)",
+                       (self.owner, draft.key, draft.revision, json.dumps(record), row[0]))
+            archive = os.getenv("UNICAM_AUTO_ARCHIVE", "1") == "1"
+            if archive:
+                db.execute("DELETE FROM drafts WHERE owner=? AND id=?", (self.owner, draft.key))
+        return archive
+
     def delete(self, key, revision):
         with closing(self.connect()) as db, db:
             if not db.execute("DELETE FROM drafts WHERE owner=? AND id=? AND revision=?",
@@ -86,7 +113,48 @@ def order_key(k):
 
 
 def stamp(ts):
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%d/%m %H:%M:%S UTC")
+    return datetime.fromtimestamp(ts, ZoneInfo("America/Sao_Paulo")).strftime("%d/%m/%Y %H:%M:%S SP")
+
+
+def describe(data):
+    fields = data.get("fields", {})
+    pdf = data.get("pdf", {})
+    destinations = pdf.get("destinations", [])
+    index = fields.get("destino_pdf", 0)
+    dest = destinations[index] if destinations and 0 <= index < len(destinations) else {}
+    name = str(dest.get("name", "")).split()
+    if dest and pdf.get("seen"):
+        import hashlib
+        batch = hashlib.sha256("|".join(sorted(pdf["seen"])).encode()).hexdigest()[:12]
+        prefix = f"nf_req_{batch}_{dest.get('order', '')}_"
+        name = str(fields.get(prefix+"name", dest.get("name", ""))).split()
+        if data.get("step") == "pedido":
+            fields = dict(fields, cidade_input_fiel=fields.get(prefix+"city_v2", dest.get("city")),
+                          uf_input_fiel=fields.get(prefix+"uf", dest.get("uf")))
+    short = " ".join(w[0].upper() + "." for w in name[:2]) or "Sem nome"
+    city = fields.get("cidade_input_fiel") or dest.get("city") or "—"
+    uf = fields.get("uf_input_fiel") or dest.get("uf") or "—"
+    count = sum(fields.get(k, 0) for k in QUANTITIES)
+    weight = data.get("summary", [None]*6)[5]
+    if data.get("step") == "pedido":
+        count = sum(data.get("send", [r["Quantidade"] for r in pdf.get("rows", [])]))
+        weight = data.get("order_weight")
+    kg = f"{weight:.2f} kg" if weight is not None else "peso pendente"
+    stage = "Pedido" if data.get("step") == "pedido" else "Cotação"
+    return f"{short} · {city}/{uf} · {count} peças · {kg} · {stage}"
+
+
+def ttl_seconds(options):
+    minutes = int(os.getenv("UNICAM_QUOTE_MINUTES", "30"))
+    limits = json.loads(os.getenv("UNICAM_CARRIER_MINUTES", "{}"))
+    for name, limit in limits.items():
+        if any(name.casefold() in o.splitlines()[0].casefold() for o in options):
+            minutes = min(minutes, int(limit))
+    return max(0, minutes * 60)
+
+
+def review_due(ts):
+    return time.time() - ts >= int(os.getenv("UNICAM_RETENTION_DAYS", "7")) * 86400
 
 
 @dataclass
@@ -113,10 +181,10 @@ class Draft:
                 fields[k] = state[k]
         self.data["step"] = page
 
-    def stale(self, inputs, ttl):
+    def stale(self, inputs):
         result = self.data.get("result")
         return bool(result and (result["inputs"] != inputs or
-                                not 0 <= time.time() - result["time"] < ttl))
+                                not result["time"] <= time.time() < min(result.get("expires", 0), result["time"] + ttl_seconds(result["options"]))))
 
 
 def current():
@@ -141,7 +209,7 @@ def begin(profile, allowed):
     s = st.session_state
     directory = os.getenv("UNICAM_DRAFT_DIR")
     owner = profile["id"]
-    enabled = bool(directory and "cotacao" in allowed)
+    enabled = bool((directory or lab()) and "cotacao" in allowed)
     if "_draft_owner" in s and (not enabled or s["_draft_owner"] != owner):
         from database import clear_session
         clear_session()
@@ -150,12 +218,28 @@ def begin(profile, allowed):
         return None
     s["_draft_owner"] = owner
     try:
-        store = LocalStore(directory, owner, int(os.getenv("UNICAM_DRAFT_LIMIT", "5")))
+        limit = int(os.getenv("UNICAM_DRAFT_LIMIT", "10"))
+        if not 1 <= limit <= 10:
+            raise ValueError
+        if lab():
+            from database import client
+            from supabase_drafts import SupabaseStore
+            store = SupabaseStore(client(), limit)
+        else:
+            store = LocalStore(directory, owner, limit)
         rows = store.list()
-    except (OSError, sqlite3.Error, ValueError):
-        st.error("Falha no salvamento. Verifique a pasta de homologação e tente novamente.")
+    except (OSError, sqlite3.Error, ValueError, StoreError, RuntimeError):
+        if current():
+            current().failed = True
+        st.error("Sem confirmação do armazenamento. Mantenha a sessão aberta.")
+        if st.button("Reconectar"):
+            st.rerun()
         st.stop()
     draft = s.setdefault("_draft", Draft())
+    if draft.revision and not any(k == draft.key and v == draft.revision for k, v, _ in rows):
+        draft.failed = True
+    if draft.revision and review_due(draft.updated):
+        st.info("Prazo de retenção atingido. Revise ou descarte o rascunho. Nada foi excluído.")
     if rows and not draft.revision and not draft.failed:
         st.caption("Rascunho disponível. Abra Rascunhos no menu lateral para continuar.")
     with st.sidebar.expander(f"Rascunhos de homologação · {len(rows)}/{store.limit}", expanded=bool(rows and not draft.revision)):
@@ -173,7 +257,8 @@ def begin(profile, allowed):
             else:
                 activate(Draft())
         if rows:
-            labels = {k: f"{stamp(ts)} · {k[:6]} · v{rev}" for k, rev, ts in rows}
+            labels = {k: f"{store.labels[k]} · {stamp(ts)} · {k[:6]} · v{rev}" +
+                      (" · Revisar retenção" if review_due(ts) else "") for k, rev, ts in rows}
             key = st.selectbox("Último salvamento", list(labels), format_func=labels.get, key="draft_pick")
             rev = next(r for k, r, _ in rows if k == key)
             if draft.revision and not any(k == draft.key and v == draft.revision for k, v, _ in rows):
@@ -200,7 +285,7 @@ def begin(profile, allowed):
                         st.rerun()
             except Conflict:
                 st.warning("Versão alterada. Reabra a lista.")
-            except (sqlite3.Error, OSError, ValueError):
+            except (sqlite3.Error, OSError, ValueError, StoreError):
                 st.error("Rascunho indisponível. Tente novamente.")
     draft.restore(s, s.tela_ativa)
     return store
@@ -226,7 +311,7 @@ def persist(store, draft):
     except Limit:
         draft.failed = True
         slot.warning("Limite atingido. Descarte um rascunho para salvar.")
-    except (sqlite3.Error, OSError, TypeError, ValueError):
+    except (sqlite3.Error, OSError, TypeError, ValueError, StoreError):
         draft.failed = True
         slot.error("Falha no salvamento. Mantenha a tela aberta e tente novamente.")
     if draft.failed and st.button("Tentar salvar novamente", key="retry_" + draft.key):
@@ -254,8 +339,9 @@ def results(draft, inputs, options):
         return
     if previous.get("manual"):
         draft.data["previous_message"] = previous["message"]
+    now = time.time()
     draft.data["result"] = {
-        "inputs": inputs, "options": options, "time": time.time(),
+        "inputs": inputs, "options": options, "time": now, "expires": now + ttl_seconds(options),
         "selected": previous.get("selected", {}), "version": uuid.uuid4().hex,
     }
 
@@ -293,3 +379,32 @@ def message(draft, generated):
     text = st.text_area("Pré-visualização:", height=250, key=key)
     result.update(message=text, generated=generated, manual=text != generated)
     return text
+
+
+def commercial_actions(store, draft, inputs, record):
+    """Cada clique passa pelo servidor depois da confirmação do salvamento."""
+    if draft.failed or draft.stale(inputs):
+        return
+    finalize = st.button("Salvar cotação no histórico", key="finish_" + draft.key)
+    share = st.button("Validar e compartilhar", key="share_" + draft.key)
+    if not (finalize or share):
+        return
+    try:
+        latest = store.load(draft.key)
+        if latest.revision != draft.revision or latest.data != draft.data:
+            raise Conflict
+        if latest.stale(inputs):
+            st.warning("Tarifas vencidas. Recalcule antes de prosseguir.")
+            return
+        if finalize:
+            archived = store.finalize(draft, record)
+            st.session_state["_draft_receipt"] = (
+                "Histórico de homologação confirmado. " +
+                ("Rascunho arquivado." if archived else "Rascunho mantido."))
+            activate(Draft())
+        else:
+            st.success("Compartilhamento simulado. Nenhuma mensagem enviada.")
+            st.text(record["Cotação"])
+    except (Conflict, StoreError, sqlite3.Error, OSError, ValueError):
+        draft.failed = True
+        st.error("Ação sem confirmação. Confira o histórico e a versão antes de repetir.")

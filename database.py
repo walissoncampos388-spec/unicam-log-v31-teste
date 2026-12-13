@@ -1,4 +1,5 @@
 import uuid
+from lab_config import lab, endpoint
 import time
 import streamlit as st
 from responsive_ui import responsive_table
@@ -16,12 +17,12 @@ SESSION_SECONDS = 12 * 3600
 _cookie = components.declare_component('unicam_session_cookie', path=str(Path(__file__).parent / 'session_cookie'))
 
 @st.cache_resource
-def _vault():
+def _vault(scope):
     return {}, threading.RLock()
 
 
 def _lookup(token):
-    vault, lock = _vault()
+    vault, lock = _vault(endpoint(st.secrets['homologacao'])[0] if lab() else 'legacy')
     with lock:
         now = time.time()
         for k in list(vault):
@@ -29,7 +30,7 @@ def _lookup(token):
         return vault.get(token)
 
 def _register(db):
-    vault, lock = _vault()
+    vault, lock = _vault(endpoint(st.secrets['homologacao'])[0] if lab() else 'legacy')
     token = secrets.token_urlsafe(32)
     with lock:
         if len(vault) >= 1000: raise RuntimeError('Limite de sessões')
@@ -44,7 +45,7 @@ def client():
 
 def clear_session():
     token = st.session_state.get('_session_token', '')
-    vault, lock = _vault()
+    vault, lock = _vault(endpoint(st.secrets['homologacao'])[0] if lab() else 'legacy')
     with lock: vault.pop(token, None)
     for key in list(st.session_state): del st.session_state[key]
     st.session_state['_cookie_action'] = 'clear'
@@ -77,7 +78,7 @@ def require_login():
             submitted = st.form_submit_button('Entrar', type='primary')
         if submitted:
             try:
-                db = create_client(st.secrets['SUPABASE_URL'], st.secrets['SUPABASE_KEY'])
+                db = create_client(*endpoint(st.secrets['homologacao'])) if lab() else create_client(st.secrets['SUPABASE_URL'], st.secrets['SUPABASE_KEY'])
                 result = db.auth.sign_in_with_password({'email':email.strip(), 'password':password})
                 if not result.session: raise ValueError()
                 st.session_state['_session_token'] = _register(db)
@@ -91,7 +92,7 @@ def require_login():
     try:
         user = db.auth.get_user().user
         profile = db.table('profiles').select('id,nome,cargo,ativo').eq('id',str(user.id)).single().execute().data
-        if not profile.get('ativo') or profile['cargo'] not in ROLES: raise ValueError()
+        if str(profile['id']) != str(user.id) or not profile.get('ativo') or profile['cargo'] not in ROLES: raise ValueError()
     except Exception:
         st.error('Sessão ou perfil indisponível. Entre novamente ou consulte o administrador.')
         if st.button('Voltar ao login'):
@@ -173,7 +174,7 @@ def history_page(profile):
                 with st.container(key='history_actions394_'+str(r['ID'])):
                     a,b=st.columns(2)
                     a.button('✎ Editar texto',key='hist_edit_'+str(r['ID']),on_click=lambda rid=r['ID']: st.session_state.update({'history_selected393':rid,'history_picker393':rid,'history_scroll394':True}),use_container_width=True)
-                    b.link_button('Compartilhar','https://wa.me/?text='+urllib.parse.quote(str(r['Cotação']),safe=''),use_container_width=True)
+                    if not lab(): b.link_button('Compartilhar','https://wa.me/?text='+urllib.parse.quote(str(r['Cotação']),safe=''),use_container_width=True)
     st.download_button('Exportar histórico filtrado',df.drop(columns=['ID']).to_csv(index=False).encode('utf-8-sig'),'historico.csv','text/csv')
     if df.empty: return
     labels={r['ID']:f"{r['Data/hora']} | {r['Funcionário']} | {r['Destino']} | {r['Peças']} peças" for _,r in df.iterrows()}
@@ -183,5 +184,8 @@ def history_page(profile):
     if st.session_state.pop('history_scroll394',False):
         components.html("<script>try { const d=window.parent.document; const e=d.getElementById('history-editor394'); if(e) e.scrollIntoView({block:'center',behavior:'smooth'}); } catch(e) {} </script>",height=0)
     message=st.text_area('Cotação completa',value=message,height=260,key='history_message_'+str(chosen))
+    if lab():
+        st.caption('Histórico de homologação. Recalcule antes de compartilhar.')
+        return
     st_copy_to_clipboard(message)
     st.link_button('Enviar pelo WhatsApp','https://api.whatsapp.com/send?text='+urllib.parse.quote(message))
