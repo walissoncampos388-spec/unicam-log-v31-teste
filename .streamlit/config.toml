@@ -1,0 +1,17 @@
+[theme]
+base = "light"
+primaryColor = "#1757ac"
+textColor = "#10234b"
+secondaryBackgroundColor = "#edf4fc"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+showErrorDetails = "none"
+toolbarMode = "minimal"
+
+[server]
+enableXsrfProtection = true
+enableCORS = true
+enableStaticServing = false
