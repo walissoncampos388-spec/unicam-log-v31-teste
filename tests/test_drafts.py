@@ -251,3 +251,102 @@ def test_retomar_sem_consultas(lab, monkeypatch):
     assert b.text_input(key="cep_input_fiel").value == "00000000"
     assert b.button(key="draft_new")
     assert len(lab.list()) == 1
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_resposta_perdida_sem_duplicar(lab, monkeypatch, existing):
+    app = open_app()
+    if existing:
+        app.number_input(key="calc_un").set_value(1).run()
+    save = LocalStore.save
+
+    def timeout_after_commit(*args):
+        save(*args)
+        raise TimeoutError
+
+    with monkeypatch.context() as m:
+        m.setattr(LocalStore, "save", timeout_after_commit)
+        app.number_input(key="calc_un").set_value(7).run()
+        assert any("Falha no salvamento" in item.value for item in app.error)
+        assert not any("Sincronizado" in item.value for item in app.caption)
+    before = lab.list()
+    app.run()
+    assert not app.exception and len(before) == 1 and lab.list() == before
+    assert any("Sincronizado" in item.value for item in app.caption)
+    assert resume().number_input(key="calc_un").value == 7
+
+
+def test_troca_de_rede_movel_simulada(lab, monkeypatch):
+    celular = open_app()
+    calcular(celular, 2)
+    with monkeypatch.context() as m:
+        m.setattr(LocalStore, "list", Mock(side_effect=ConnectionError))
+        celular.text_area[0].set_value("Edição durante a troca de rede").run()
+        assert celular.error and not celular.exception
+        assert not celular.text_area
+    celular.button[0].click().run()
+    assert not celular.exception
+    computador = resume()
+    assert computador.text_area[0].value == "Edição durante a troca de rede"
+
+
+def test_conflito_apos_timeout_com_edicao_remota(lab, monkeypatch):
+    celular = open_app()
+    calcular(celular, 2)
+    computador = resume()
+    with monkeypatch.context() as m:
+        m.setattr(LocalStore, "save", Mock(side_effect=TimeoutError))
+        celular.text_area[0].set_value("Local").run()
+    computador.text_area[0].set_value("Remoto").run()
+    celular.run()
+    assert celular.button(key="draft_continue").disabled
+    assert celular.button(key="draft_delete").disabled
+    assert celular.text_area[0].value == "Local"
+    assert resume().text_area[0].value == "Remoto"
+    celular.button(key="draft_copy").click().run()
+    assert {lab.load(k).data["result"]["message"] for k, _, _ in lab.list()} == {"Local", "Remoto"}
+
+
+def test_reenvio_pdfs_ordem_invertida(lab, monkeypatch):
+    files = [pdf(101), pdf(102)]
+    monkeypatch.setattr(st, "file_uploader", lambda *a, **k: files)
+    app = open_app("pedido")
+    next(i for i in app.number_input if i.label == "Enviar").set_value(1).run()
+    files.reverse()
+    app.run()
+    assert not app.exception and len(lab.list()) == 1
+    data = lab.load(lab.list()[0][0]).data
+    assert [r["Pedido"] for r in data["pdf"]["rows"]] == ["101", "102"]
+    assert data["send"] == [1, 2]
+
+
+def test_nova_edicao_antes_da_confirmacao(lab, monkeypatch):
+    app = open_app()
+    calcular(app, 3)
+    save = LocalStore.save
+
+    def lost_ack(*args):
+        save(*args)
+        raise TimeoutError
+
+    with monkeypatch.context() as m:
+        m.setattr(LocalStore, "save", lost_ack)
+        app.text_area[0].set_value("Primeira edição").run()
+    key, revision, _ = lab.list()[0]
+    app.text_area[0].set_value("Segunda edição").run()
+    assert not app.exception and len(lab.list()) == 1
+    assert lab.load(key).revision == revision + 1
+    assert resume().text_area[0].value == "Segunda edição"
+
+
+def test_novo_pedido_invalida_tarifas(lab, monkeypatch):
+    app = open_app()
+    calcular(app, 2)
+    files = [pdf(201), pdf(202)]
+    monkeypatch.setattr(st, "file_uploader", lambda *a, **k: files)
+    app.button(key="nav_pedido").click().run()
+    assert not app.exception
+    app.button(key="nav_cotacao").click().run()
+    assert not app.exception
+    assert any("revalidar" in w.value for w in app.warning)
+    assert not any((b.key or "").startswith(("finish_", "share_")) for b in app.button)

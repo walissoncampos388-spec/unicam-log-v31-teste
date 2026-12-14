@@ -55,8 +55,13 @@ def tools_page(page):
             totals_ok=totals_ok and ok
             if not ok: st.warning(f'Total não conferido: {f.name}.')
             for item in items: rows.append(dict(item,Pedido=order.group(1) if order else f.name))
+        # A seleção é posicional. Reutilize a ordem original ao reenviar o mesmo lote.
+        if files and snapshot and snapshot["seen"] == sorted(seen):
+            files = []
         if files and draft:
-            if snapshot and snapshot['seen'] != sorted(seen):
+            if draft.data.get("result"):
+                draft.data["result"]["expires"] = 0
+            if snapshot:
                 for k in list(st.session_state):
                     if drafts.order_key(k):
                         del st.session_state[k]
@@ -89,7 +94,16 @@ def tools_page(page):
                     edit.loc[i,'Enviar']=nsend; st.caption(f"Guardar: {int(r['Quantidade'])-nsend} peças")
         if edit['Enviar'].isna().any() or (edit['Enviar']<0).any() or (edit['Enviar']>edit['Quantidade']).any() or (edit['Enviar']%1!=0).any(): st.error('Quantidade a enviar deve ser inteira e não exceder o pedido.'); return
         if draft:
-            draft.data['send'] = edit['Enviar'].astype(int).tolist()
+            quantities = edit['Enviar'].astype(int).tolist()
+            if draft.data.get("result") and quantities != draft.data.get("send"):
+                draft.data["result"]["expires"] = 0
+            draft.data['send'] = quantities
+            if mode == "Tabela":
+                # Não restaurar valores antigos dos controles da lista.
+                for k in list(draft.data["fields"]):
+                    if k.startswith("split_"):
+                        draft.data["fields"].pop(k)
+                        st.session_state.pop(k, None)
         edit['Guardar']=edit['Quantidade']-edit['Enviar']; edit['Valor envio']=edit['Enviar']*edit['Unitário']; grouped=edit.groupby('Categoria')['Enviar'].sum().astype(int).to_dict(); a,b,c=st.columns(3); a.metric('Enviar',int(edit['Enviar'].sum())); b.metric('Guardar',int(edit['Guardar'].sum())); c.metric('Valor envio',brl(edit['Valor envio'].sum())); responsive_table(edit[['Produto','Enviar','Guardar','Valor envio']],hide_index=True,use_container_width=True)
         st.metric('Valor guardado',brl((edit['Guardar']*edit['Unitário']).sum())); st.download_button('Baixar separação PDF',separation_pdf(edit),'separacao.pdf','application/pdf'); st.download_button('Baixar separação CSV',edit.to_csv(index=False).encode('utf-8-sig'),'separacao.csv','text/csv'); n=st.number_input('Volumes',1,100,1,key='pdf_vol'); show_volumes(grouped,n)
         if draft:

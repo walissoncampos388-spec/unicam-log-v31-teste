@@ -35,3 +35,7 @@ for chave in list(os.environ):
     if chave not in {"PATH", "LANG", "TESSDATA_PREFIX", "PYTEST_DISABLE_PLUGIN_AUTOLOAD"}:
         del os.environ[chave]
 os.environ.update(HOME=_home.name, STREAMLIT_BROWSER_GATHER_USAGE_STATS="false")
+
+from ocr_config import configure_ocr
+
+configure_ocr()

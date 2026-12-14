@@ -46,6 +46,8 @@ def extract(data, pdf):
             diag.append(f'Códigos candidatos: {len(codes)}')
         except Exception as e: diag.append('Código de barras: '+type(e).__name__)
         try:
+            from ocr_config import configure_ocr
+            configure_ocr()
             import pytesseract
             langs=pytesseract.get_languages(config='')
             lang='por' if 'por' in langs else 'eng' if 'eng' in langs else None

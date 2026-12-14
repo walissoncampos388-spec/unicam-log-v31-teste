@@ -1,4 +1,4 @@
-"""Rascunhos de homologação. Sem conexão com o histórico ou com o Supabase."""
+"""Rascunhos de homologação com persistência local ou adaptador autenticado."""
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -105,6 +105,7 @@ class LocalStore:
 
 QUANTITIES = {k + "_un" for k in "calc berm shor cam saia crop gola tsh polo vest conj bone sacola regata body outros".split()}
 QUOTE = QUANTITIES | set("cep_input_fiel cidade_input_fiel uf_input_fiel ultimo_cep nf_manual_txt box_regra_divisao_fardo volumes_reais medidas_reais peso_real comprimento largura altura".split())
+DESTINATION = {"cep_input_fiel", "cidade_input_fiel", "uf_input_fiel", "nf_manual_txt"}
 ORDER = set("pdf_vol split_mode393 destino_pdf confirma_destino confirma_cliente confirma_total".split())
 
 
@@ -164,6 +165,41 @@ class Draft:
     updated: float = 0
     saved: str = ""
     failed: bool = False
+    pending: str = field(default="", repr=False)
+
+    def has_work(self):
+        return bool(self.pending or self.revision or self.data.get("pdf") or self.data.get("result")
+                    or any(self.data["fields"].get(k) for k in QUANTITIES | DESTINATION))
+
+    def capture(self, state, page):
+        """Preserva eventos recebidos antes de uma interrupção da renderização."""
+        if page not in ("pedido", "cotacao"):
+            return
+        self.collect(state, page)
+        result = self.data.get("result")
+        if page != "cotacao" or not result:
+            return
+        version = result["version"]
+        key = "draft_msg_" + version
+        if key in state:
+            result["message"] = state[key]
+            result["manual"] = state[key] != result.get("generated")
+        for i, option in enumerate(result["options"]):
+            key = f"draft_opt_{version}_{i}"
+            if key in state:
+                result["selected"][option.splitlines()[0]] = state[key]
+
+    def reconcile(self, store, rows):
+        """Confirma uma resposta perdida somente com a mesma revisão e conteúdo."""
+        remote = next((v for k, v, _ in rows if k == self.key), 0)
+        if self.pending and remote == self.revision + 1:
+            latest = store.load(self.key)
+            if latest.revision == remote and latest.saved == self.pending:
+                self.revision, self.updated = remote, latest.updated
+                self.saved, self.pending = latest.saved, ""
+                self.failed = self.data != latest.data
+        return remote != self.revision
+
 
     def __post_init__(self):
         self.data = json.loads(self.saved) if self.saved else {"fields": {}, "step": "cotacao"}
@@ -228,30 +264,36 @@ def begin(profile, allowed):
         else:
             store = LocalStore(directory, owner, limit)
         rows = store.list()
-    except (OSError, sqlite3.Error, ValueError, StoreError, RuntimeError):
+        draft = s.setdefault("_draft", Draft())
+        conflict = draft.reconcile(store, rows)
+    except (OSError, sqlite3.Error, ValueError, StoreError, RuntimeError, Conflict):
         if current():
-            current().failed = True
-        st.error("Sem confirmação do armazenamento. Mantenha a sessão aberta.")
+            draft = current()
+            draft.capture(s, s.tela_ativa)
+            draft.failed = draft.has_work()
+        st.error("Conexão ou armazenamento indisponível. Alterações sem confirmação ficam apenas nesta sessão. Mantenha a tela aberta.")
         if st.button("Reconectar"):
             st.rerun()
         st.stop()
-    draft = s.setdefault("_draft", Draft())
-    if draft.revision and not any(k == draft.key and v == draft.revision for k, v, _ in rows):
+    if conflict:
         draft.failed = True
+        draft.capture(s, s.tela_ativa)
+        st.warning("Conflito entre sessões. O rascunho foi alterado ou descartado.")
     if draft.revision and review_due(draft.updated):
         st.info("Prazo de retenção atingido. Revise ou descarte o rascunho. Nada foi excluído.")
     if rows and not draft.revision and not draft.failed:
         st.caption("Rascunho disponível. Abra Rascunhos no menu lateral para continuar.")
     with st.sidebar.expander(f"Rascunhos de homologação · {len(rows)}/{store.limit}", expanded=bool(rows and not draft.revision)):
         if draft.failed:
-            st.warning("Alterações locais pendentes. Salve ou carregue outra versão para substituí-las.")
-            if st.button("Salvar como cópia", key="draft_copy"):
-                draft.key, draft.revision, draft.saved = uuid.uuid4().hex, 0, ""
+            st.warning("Sincronização pendente. Mantenha esta sessão aberta.")
+        if conflict:
+            if st.button("Salvar como cópia", key="draft_copy", disabled=len(rows) >= store.limit):
+                draft.key, draft.revision, draft.saved, draft.pending = uuid.uuid4().hex, 0, "", ""
                 persist(store, draft)
                 if not draft.failed:
                     st.rerun()
                 st.stop()
-        if st.button("Iniciar nova cotação", key="draft_new", disabled=draft.failed):
+        if st.button("Iniciar nova cotação", key="draft_new", disabled=draft.failed) and not draft.failed:
             if len(rows) >= store.limit:
                 st.warning("Limite atingido. Descarte um rascunho primeiro.")
             else:
@@ -261,19 +303,20 @@ def begin(profile, allowed):
                       (" · Revisar retenção" if review_due(ts) else "") for k, rev, ts in rows}
             key = st.selectbox("Último salvamento", list(labels), format_func=labels.get, key="draft_pick")
             rev = next(r for k, r, _ in rows if k == key)
-            if draft.revision and not any(k == draft.key and v == draft.revision for k, v, _ in rows):
-                draft.failed = True
-                st.warning("Outra sessão alterou ou descartou este rascunho.")
+            replace = not draft.failed or st.checkbox(
+                "Aceito perder as alterações locais ao abrir outra versão",
+                key="replace_" + draft.key)
             try:
-                if st.button("Continuar cotação", key="draft_continue"):
+                if st.button("Continuar cotação", key="draft_continue", disabled=not replace) and replace:
                     loaded = store.load(key)
                     if loaded.data["step"] in allowed:
                         activate(loaded)
                     else:
                         st.warning("Etapa indisponível para este perfil.")
-                if st.button("Descartar rascunho", key="draft_delete"):
+                can_delete = not (draft.failed and draft.key == key)
+                if st.button("Descartar rascunho", key="draft_delete", disabled=not can_delete) and can_delete:
                     s["_confirm_delete"] = (key, rev)
-                if s.get("_confirm_delete") == (key, rev):
+                if can_delete and s.get("_confirm_delete") == (key, rev):
                     st.warning("Excluir esta versão definitivamente?")
                     if st.button("Confirmar descarte", key="draft_confirm"):
                         store.delete(key, rev)
@@ -295,16 +338,16 @@ def persist(store, draft):
     slot = st.empty()
     try:
         body = json.dumps(draft.data, sort_keys=True, ensure_ascii=False, allow_nan=False)
-        if draft.failed and draft.revision and not any(
-            k == draft.key and v == draft.revision for k, v, _ in store.list()
-        ):
+        if draft.failed and draft.reconcile(store, store.list()):
             raise Conflict
         if body != draft.saved:
             slot.caption("Salvando alterações…")
+            draft.pending = body
             draft.revision, draft.updated = store.save(draft.key, draft.revision, body)
             draft.saved = body
+        draft.pending = ""
         draft.failed = False
-        slot.caption("Rascunho salvo automaticamente · " + stamp(draft.updated))
+        slot.caption("Rascunho salvo automaticamente · Sincronizado · " + stamp(draft.updated))
     except Conflict:
         draft.failed = True
         slot.warning("Conflito entre sessões. Alterações não salvas. Salve como cópia ou reabra a versão atual.")
@@ -322,10 +365,7 @@ def finish(store, page):
     if store and page in ("pedido", "cotacao"):
         draft = current()
         draft.collect(st.session_state, page)
-        fields = draft.data["fields"]
-        if draft.revision or draft.data.get("pdf") or draft.data.get("result") or any(
-            fields.get(k) for k in QUANTITIES | {"cep_input_fiel", "cidade_input_fiel", "uf_input_fiel", "nf_manual_txt"}
-        ):
+        if draft.has_work():
             persist(store, draft)
 
 

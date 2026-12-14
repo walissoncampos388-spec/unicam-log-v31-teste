@@ -135,3 +135,31 @@ def test_supabase_interface_simulada(lab, monkeypatch):
     b.button(key="draft_continue").click().run()
     assert b.number_input(key="calc_un").value == 2 and not b.exception
     assert not lab.list()
+
+
+def test_rpc_confirmada_sem_resposta(lab, monkeypatch):
+    import database
+    monkeypatch.delenv("UNICAM_DRAFT_DIR")
+    monkeypatch.setenv("UNICAM_ENV", "homologacao")
+    db = Mock()
+    monkeypatch.setattr(database, "client", lambda: db)
+    rows = []
+    query = db.table.return_value.select.return_value.is_.return_value
+    query.order.return_value.execute.side_effect = lambda: Mock(data=rows)
+    query.eq.return_value.execute.side_effect = lambda: Mock(data=rows)
+
+    def lost_ack(name, args):
+        assert name == "write_quote_draft" and args["expected_revision"] == 0
+        rows.append(dict(id=args["draft_id"], revision=1, payload=args["body"],
+                         updated_at="2026-12-14T14:00:00Z"))
+        raise TimeoutError
+
+    db.rpc.side_effect = lost_ack
+    app = open_app()
+    app.number_input(key="calc_un").set_value(8).run()
+    assert app.error and not app.exception
+    app.run()
+    assert not app.exception and not app.error
+    assert any("Sincronizado" in c.value for c in app.caption)
+    db.rpc.assert_called_once()
+    assert not lab.list()
